@@ -95,6 +95,12 @@ Whether a playlist is public or private in Navidrome. New drafts default to publ
 An explicit assertion that an unknown creation outcome should be reconciled by adopting a specified, verified playlist or by authorizing another creation attempt because the previous attempt did not create one.
 _Avoid_: Automatic retry
 
+## Installation
+
+**Upgrade**:
+Moving the user's installed service to a newer release. An install stays on its release until the user upgrades it.
+_Avoid_: Update
+
 ## Calibration
 
 **Calibration**:
