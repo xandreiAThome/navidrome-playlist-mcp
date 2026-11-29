@@ -5,7 +5,7 @@ import { fakeClients } from '../support/clients.ts';
 import { navidromeFixture } from '../support/navidrome.ts';
 import { password, scriptedPrompts, text } from '../support/prompts.ts';
 import type { Answer } from '../support/prompts.ts';
-import { parseSetupArgs } from '../../src/setup/flags.ts';
+import { SETUP_OPTION_NAMES, parseSetupArgs } from '../../src/setup/flags.ts';
 import type { SetupFlags } from '../../src/setup/flags.ts';
 import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
 import { runSetup } from '../../src/setup/run.ts';
@@ -215,21 +215,14 @@ test('an unsupported client or malformed URL is rejected before anything runs', 
   );
 });
 
-test('--help and -h return the setup usage, which names every flag and secret variable', () => {
+test('--help and -h return the setup usage, which names every accepted option and secret variable', () => {
   for (const args of [['--help'], ['-h']]) {
     const parsed = parseSetupArgs(args, {});
     assert.ok('help' in parsed, JSON.stringify(parsed));
-    for (const name of [
-      '--url',
-      '--username',
-      '--client',
-      '--audiomuse-url',
-      '--yes',
-      '--help',
-      'NAVIDROME_PASSWORD',
-      'AUDIOMUSE_API_TOKEN',
-    ])
-      assert.ok(parsed.help.includes(name), name);
+    // Driven by the parser's own option list, so a new flag fails here until documented.
+    assert.ok(SETUP_OPTION_NAMES.includes('--url') && SETUP_OPTION_NAMES.includes('-y'));
+    for (const name of [...SETUP_OPTION_NAMES, 'NAVIDROME_PASSWORD', 'AUDIOMUSE_API_TOKEN'])
+      assert.match(parsed.help, new RegExp(`(^|[\\s,])${name}([\\s,]|$)`, 'm'), name);
   }
 });
 

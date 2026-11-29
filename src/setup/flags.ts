@@ -23,7 +23,13 @@ const OPTIONS = {
   client: { type: 'string', multiple: true },
   'audiomuse-url': { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
+  // Handled before parsing; listed so it is known and documented like the rest.
+  help: { type: 'boolean', short: 'h' },
 } as const;
+/** Every option name `setup` accepts, long and short, derived from the parser's options. */
+export const SETUP_OPTION_NAMES: readonly string[] = Object.entries(OPTIONS).flatMap(
+  ([name, option]) => [`--${name}`, ...('short' in option ? [`-${option.short}`] : [])],
+);
 /** Setup usage, shared by `--help` and argument errors so the two cannot drift. */
 const SETUP_USAGE = `Usage: navidrome-playlist-mcp setup [options]
 
@@ -46,8 +52,12 @@ Environment:
 
 Secrets are never flags.`;
 
-const KNOWN = new Set(['--url', '--username', '--client', '--audiomuse-url', '--yes', '-y']);
+const KNOWN = new Set(SETUP_OPTION_NAMES);
 const HELP = new Set(['--help', '-h']);
+/** Closes every argument error, so each one points at the same help. */
+const usageError = (message: string) => ({
+  error: `${message} Run setup --help for usage.\n\n${SETUP_USAGE}`,
+});
 
 /** The option named by an unknown argument, without any value it carries. */
 const optionName = (arg: string) => (arg.startsWith('-') ? arg.split('=')[0] : undefined);
@@ -67,15 +77,13 @@ export function parseSetupArgs(
   const unknown = args.map(optionName).find((name) => name !== undefined && !KNOWN.has(name));
   if (unknown !== undefined)
     // Only a plain option name is repeated; anything else might be a value.
-    return {
-      error: `Unknown option${/^--?[a-z][a-z-]*$/i.test(unknown) ? ` ${unknown}` : ''}. Run setup --help for usage.\n\n${SETUP_USAGE}`,
-    };
+    return usageError(`Unknown option${/^--?[a-z][a-z-]*$/i.test(unknown) ? ` ${unknown}` : ''}.`);
   let values;
   try {
     ({ values } = parseArgs({ args, options: OPTIONS, strict: true, allowPositionals: false }));
   } catch {
     // parseArgs messages can quote the offending argument.
-    return { error: `Invalid arguments. Run setup --help for usage.\n\n${SETUP_USAGE}` };
+    return usageError('Invalid arguments.');
   }
   const url = (flag: string, service: UrlService, value: string | undefined) => {
     if (value === undefined) return {};
