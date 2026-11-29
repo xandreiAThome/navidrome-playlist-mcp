@@ -1,6 +1,6 @@
 # Flag downgrades before overwriting an entry
 
-Status: ready-for-agent
+Status: done
 
 Spec: [setup-upgrade](../spec.md), decision 10.
 

@@ -1,6 +1,6 @@
 # Reuse existing entries when setup runs again
 
-Status: ready-for-agent
+Status: done
 
 Spec: [setup-upgrade](../spec.md), decisions 6–8, 11, 12.
 

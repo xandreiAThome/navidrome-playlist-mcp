@@ -1,6 +1,6 @@
 # Document upgrading in the README
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02, 03, 04
 
 Spec: [setup-upgrade](../spec.md), decisions 1–5, 11, 12.

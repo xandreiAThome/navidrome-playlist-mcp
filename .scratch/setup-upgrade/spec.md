@@ -1,6 +1,6 @@
 # Upgrade through setup
 
-Status: open
+Status: done
 
 Target release: 0.2.1, together with [cli-help](../cli-help/spec.md).
 

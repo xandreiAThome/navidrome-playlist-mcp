@@ -1,6 +1,6 @@
 # Let --yes upgrade from saved values
 
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 
 Spec: [setup-upgrade](../spec.md), decisions 9 and 12.
