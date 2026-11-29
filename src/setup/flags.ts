@@ -10,8 +10,11 @@ import type { UrlService } from './steps/url.ts';
  */
 export type SetupFlags = {
   navidrome: { url?: string; username?: string; password?: string };
-  /** Present when `--audiomuse-url` opts in to AudioMuse. */
-  audiomuse?: { url: string; token?: string };
+  /**
+   * Present when `--audiomuse-url` opts in to AudioMuse. Under `--yes`, a saved
+   * entry can supply it too, with the media server it chose.
+   */
+  audiomuse?: { url: string; token?: string; server?: string };
   clients?: Selection[];
   yes: boolean;
 };
@@ -41,9 +44,10 @@ Options:
   --client <id>          A client to install into; repeat for several.
                          One of: ${SELECTIONS.join(', ')}.
   --audiomuse-url <url>  Sets up AudioMuse at this URL.
-  -y, --yes              Asks nothing. Needs --url, --username, --client, and
-                         NAVIDROME_PASSWORD (plus AUDIOMUSE_API_TOKEN with
-                         --audiomuse-url).
+  -y, --yes              Asks nothing. Needs --client, plus --url, --username,
+                         and NAVIDROME_PASSWORD (and AUDIOMUSE_API_TOKEN with
+                         --audiomuse-url) unless an existing entry supplies
+                         them; flags and the environment win over saved values.
   -h, --help             Prints this help.
 
 Environment:
@@ -115,15 +119,7 @@ export function parseSetupArgs(
     ...(values.client && { clients: [...new Set(values.client)] as Selection[] }),
     yes: values.yes ?? false,
   };
-  if (flags.yes) {
-    const missing = [
-      !flags.navidrome.url && '--url',
-      !flags.navidrome.username && '--username',
-      !flags.navidrome.password && 'NAVIDROME_PASSWORD',
-      flags.audiomuse && !flags.audiomuse.token && 'AUDIOMUSE_API_TOKEN',
-      !flags.clients && '--client',
-    ].filter(Boolean);
-    if (missing.length) return { error: `--yes needs every value: missing ${missing.join(', ')}.` };
-  }
+  // Other values can come from an existing entry, so setup checks them once it has read the entries.
+  if (flags.yes && !flags.clients) return { error: '--yes needs --client.' };
   return flags;
 }
