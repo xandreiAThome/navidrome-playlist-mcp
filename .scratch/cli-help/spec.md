@@ -1,6 +1,6 @@
 # Print usage for --help
 
-Status: open
+Status: done
 
 ## Problem Statement
 

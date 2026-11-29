@@ -1,6 +1,6 @@
 # Handle --help and -h for the server and setup
 
-Status: ready-for-agent
+Status: done
 
 Spec: [cli-help](../spec.md). Target release: 0.2.1.
 
