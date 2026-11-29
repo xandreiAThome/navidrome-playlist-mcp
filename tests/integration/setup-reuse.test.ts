@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { AUDIOMUSE_TOKEN, audioMuseFixture } from '../support/audiomuse.ts';
 import { navidromeFixture } from '../support/navidrome.ts';
 import { fakeClients } from '../support/clients.ts';
-import { confirm, multiselect, password, scriptedPrompts, text } from '../support/prompts.ts';
+import {
+  accept,
+  confirm,
+  multiselect,
+  password,
+  scriptedPrompts,
+  text,
+} from '../support/prompts.ts';
 import type { Answer } from '../support/prompts.ts';
 import { parseSetupArgs } from '../../src/setup/flags.ts';
 import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
@@ -73,6 +80,24 @@ test('rerunning over one existing entry offers its values and writes the new ver
   assert.equal(session.messages('success')[0], 'Connected to a Subsonic server as tester.');
   assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
   assert.equal(JSON.stringify(session.events).includes('secret-password'), false);
+});
+
+test('accepting every default re-verifies the saved values and writes the new version', async () => {
+  const fake = fakeClients({ entries: { 'claude-code': saved('0.1.0') } });
+  const { session } = await setup(
+    [
+      accept('text', /Navidrome URL/),
+      accept('text', /Navidrome username/),
+      accept('confirm', KEEP_PASSWORD),
+      accept('confirm', /AudioMuse/),
+      accept('multiselect', /install/i),
+      accept('confirm', /Overwrite/),
+    ],
+    fake,
+  );
+
+  assert.equal(session.messages('success')[0], 'Connected to a Subsonic server as tester.');
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
 });
 
 test('env keys setup does not ask for carry over unchanged', async () => {

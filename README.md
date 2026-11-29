@@ -146,8 +146,9 @@ Rolling back to an older release after a migration means restoring a copy of the
 database file taken before the upgrade, so copy it before upgrading. By default
 it is `navidrome-playlist-mcp/playlists.sqlite` in your per-user data directory
 (see [A few things to know](#a-few-things-to-know)), or the file
-`NAVIDROME_DB_PATH` names. Running an older release's setup labels the change a
-downgrade in the diff.
+`NAVIDROME_DB_PATH` names. From 0.2.1 on, running an older release's setup
+labels the change a downgrade in the diff and defaults to leaving the entry
+unchanged.
 
 ## Run locally instead
 

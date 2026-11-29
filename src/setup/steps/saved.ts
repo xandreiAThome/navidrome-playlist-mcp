@@ -1,31 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
-import { entryVersion } from '../install/entry.ts';
+import { MASK, SECRET, SETUP_KEYS, entryVersion } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupFailed } from '../prompts/prompts.ts';
 import type { Prompts } from '../prompts/prompts.ts';
-import { MASK, SECRET } from './clients.ts';
 import type { Client, Clients } from './clients.ts';
-
-/** The env keys setup asks for; any other key in a saved entry carries over unchanged. */
-export const SETUP_KEYS = [
-  'NAVIDROME_URL',
-  'NAVIDROME_USERNAME',
-  'NAVIDROME_PASSWORD',
-  'AUDIOMUSE_URL',
-  'AUDIOMUSE_API_TOKEN',
-  'AUDIOMUSE_SERVER',
-] as const;
-const SETUP_KEY_SET: ReadonlySet<string> = new Set(SETUP_KEYS);
-
-/** The saved env keys setup does not ask for, such as `NAVIDROME_DB_PATH`. */
-export function carriedOver(env: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !SETUP_KEY_SET.has(key)));
-}
 
 type Saved = { client: Client; entry: ServerEntry };
 
 /** Whether setup can start from the entry: it carries at least one value setup asks for. */
-const reusable = (entry: ServerEntry) => SETUP_KEYS.some((key) => Object.hasOwn(entry.env, key));
+const reusable = (entry: ServerEntry) => Object.keys(entry.env).some((key) => SETUP_KEYS.has(key));
 
 /**
  * Lists, key by key, the env values that differ between the saved entries.
@@ -95,5 +78,6 @@ export async function savedEnv(
       hint: entryVersion(entry) ?? 'unknown version',
     })),
   });
+  // select answers with one of the offered values, each a client in `saved`.
   return saved.find(({ client }) => client.id === id)!.entry.env;
 }

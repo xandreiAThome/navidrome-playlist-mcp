@@ -20,3 +20,8 @@ label.
 - [ ] `pnpm check` passes.
 
 ## Comments
+
+- "Same or higher versions behave as today" is superseded by ticket 02: the
+  overwrite question now defaults to "yes" for same, higher, or unparseable
+  versions, so accepting every default writes the new version. Only a downgrade
+  defaults to "no".
