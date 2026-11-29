@@ -78,5 +78,6 @@ export async function savedEnv(
       hint: entryVersion(entry) ?? 'unknown version',
     })),
   });
+  // select answers with one of the offered values, each a client in `saved`.
   return saved.find(({ client }) => client.id === id)!.entry.env;
 }

@@ -89,12 +89,11 @@ export function entryDiff(before: ServerEntry, after: ServerEntry): string | und
 /** Whether to write the entry, after showing any change to an existing one. */
 async function shouldWrite(
   prompts: Prompts,
-  clients: Clients,
   client: Client,
+  existing: ServerEntry | undefined,
   entry: ServerEntry,
   overwrite: boolean,
 ): Promise<boolean> {
-  const existing = await clients.read(client.id);
   if (!existing) return true;
   const diff = entryDiff(existing, entry);
   if (diff === undefined) {
@@ -102,9 +101,9 @@ async function shouldWrite(
     return false;
   }
   prompts.note(diff, `Changes to the navidrome server in ${client.name}`);
-  const older = downgrade(existing, entry);
-  if (older) {
-    const [from, to] = older;
+  const downgraded = downgrade(existing, entry);
+  if (downgraded) {
+    const [from, to] = downgraded;
     prompts.log.warn(
       `This downgrades ${client.name} from ${from} to ${to}. If ${from} has already upgraded the database, ${to} may refuse to start.`,
     );
@@ -113,7 +112,7 @@ async function shouldWrite(
   // Only a downgrade defaults to keeping the entry; anything else is the upgrade setup is for.
   const confirmed = await prompts.confirm({
     message: `Overwrite the navidrome server in ${client.name}?`,
-    initial: !older,
+    initial: !downgraded,
   });
   if (!confirmed) prompts.log.info(`Left ${client.name} unchanged.`);
   return confirmed;
@@ -136,8 +135,8 @@ function olderLeftOut(
   return ordered.flatMap((client) => {
     const saved = existing.get(client.id);
     // Writing the client's entry over the new one would be a downgrade.
-    const older = saved && !selected.includes(client.id) && downgrade(entry, saved);
-    return older ? [{ client, from: older[1] }] : [];
+    const versions = saved && !selected.includes(client.id) && downgrade(entry, saved);
+    return versions ? [{ client, from: versions[1] }] : [];
   });
 }
 
@@ -186,19 +185,19 @@ export async function clientStep(
         initial,
         required: true,
       }));
-    const older = olderLeftOut(ordered, existing, selected, entry);
-    for (const { client, from } of older)
+    const leftBehind = olderLeftOut(ordered, existing, selected, entry);
+    for (const { client, from } of leftBehind)
       prompts.log.warn(
         `${client.name} is on ${from}, which will fail to start once ${version} migrates the shared database.`,
       );
     // A given selection was not asked for, so there is nothing to go back to.
-    if (selection || !older.length) break;
+    if (selection || !leftBehind.length) break;
     const back = await prompts.confirm({
-      message: `Go back and select ${older.map(({ client }) => client.name).join(', ')}?`,
+      message: `Go back and select ${leftBehind.map(({ client }) => client.name).join(', ')}?`,
       initial: true,
     });
     if (!back) break;
-    const add = new Set<Selection>([...selected, ...older.map(({ client }) => client.id)]);
+    const add = new Set<Selection>([...selected, ...leftBehind.map(({ client }) => client.id)]);
     initial = choices.map((c) => c.value).filter((value) => add.has(value));
   }
   let showManual = selected.includes(MANUAL);
@@ -206,7 +205,8 @@ export async function clientStep(
   const written: string[] = [];
   try {
     for (const client of ordered.filter((c) => selected.includes(c.id))) {
-      if (!(await shouldWrite(prompts, clients, client, entry, overwrite))) continue;
+      if (!(await shouldWrite(prompts, client, existing.get(client.id), entry, overwrite)))
+        continue;
       const outcome = clients.install(client.id, entry);
       if (outcome.status === 'written') {
         written.push(`${client.name} (${outcome.path})`);

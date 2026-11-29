@@ -40,15 +40,16 @@ export async function audioMuseStep(
     }))
   )
     return undefined;
-  const settings = {
-    url: given ? given.url : await askUrl(prompts, AUDIOMUSE_URL, saved.url),
-    token:
-      given?.token ??
-      (saved.token !== undefined &&
-      (await prompts.confirm({ message: 'Keep the saved AudioMuse API token?', initial: true }))
-        ? saved.token
-        : await askToken(prompts)),
-  };
+  const url = given ? given.url : await askUrl(prompts, AUDIOMUSE_URL, saved.url);
+  let token = given ? given.token : undefined;
+  if (token === undefined && saved.token !== undefined) {
+    const keep = await prompts.confirm({
+      message: 'Keep the saved AudioMuse API token?',
+      initial: true,
+    });
+    if (keep) token = saved.token;
+  }
+  const settings = { url, token: token ?? (await askToken(prompts)) };
   for (;;) {
     const verdict = await verify(settings, navidromeUrl, timeoutMs, prompts, {
       ...(given && given.server !== undefined && { given: given.server }),
@@ -79,7 +80,8 @@ async function verify(
   navidromeUrl: string,
   timeoutMs: number,
   prompts: Prompts,
-  choice: { given?: string; saved?: string },
+  /** The media server to use without asking when listed, and the one to offer first. */
+  preferred: { given?: string; saved?: string },
 ): Promise<Verdict> {
   // No server yet: the version and server listings do not need one.
   const audiomuse = new AudioMuse({ ...settings, server: '', budgetMs: timeoutMs }, navidromeUrl);
@@ -121,21 +123,20 @@ async function verify(
     return { retry: 'check', skippable: true };
   }
   const listed = (id: string | undefined) => servers.some((server) => server.server_id === id);
-  const id =
-    servers.length === 1
-      ? servers[0]!.server_id
-      : listed(choice.given)
-        ? choice.given!
-        : await prompts.select({
-            message: 'Which AudioMuse media server is this Navidrome?',
-            ...(listed(choice.saved) && { initial: choice.saved }),
-            choices: servers.map((server) => ({
-              value: server.server_id,
-              label: server.name,
-              hint: server.server_id,
-            })),
-          });
-  const name = servers.find((server) => server.server_id === id)?.name ?? id;
+  let id: string;
+  if (servers.length === 1) id = servers[0]!.server_id;
+  else if (preferred.given !== undefined && listed(preferred.given)) id = preferred.given;
+  else
+    id = await prompts.select({
+      message: 'Which AudioMuse media server is this Navidrome?',
+      ...(listed(preferred.saved) && { initial: preferred.saved }),
+      choices: servers.map(({ server_id, name }) => ({
+        value: server_id,
+        label: name,
+        hint: server_id,
+      })),
+    });
+  const name = servers.find(({ server_id }) => server_id === id)?.name ?? id;
   prompts.log.success(`Connected to AudioMuse ${version} using media server ${name}.`);
   return { server: id };
 }
