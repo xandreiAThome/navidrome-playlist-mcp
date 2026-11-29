@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { loadConfig } from './config.ts';
-import { createApp } from './app.ts';
-import { createMcpServer } from './mcp/server.ts';
-
+// Server modules are imported on demand, so `--help` and `setup` never load them.
 async function serve() {
   try {
+    const [{ StdioServerTransport }, { loadConfig }, { createApp }, { createMcpServer }] =
+      await Promise.all([
+        import('@modelcontextprotocol/server/stdio'),
+        import('./config.ts'),
+        import('./app.ts'),
+        import('./mcp/server.ts'),
+      ]);
     const service = createApp(loadConfig());
     const server = createMcpServer(service);
     let closed = false;
@@ -32,8 +35,22 @@ async function serve() {
   }
 }
 
+const CLI_USAGE = `Usage: navidrome-playlist-mcp [command]
+
+With no command, runs the MCP server over stdio for an MCP client to start.
+
+Commands:
+  setup        Configures the server and installs it into MCP clients.
+               Run \`navidrome-playlist-mcp setup --help\` for its options.
+
+Options:
+  -h, --help   Prints this help.`;
+
 // With no subcommand the process is the stdio server, as existing client configs expect.
-if (process.argv[2] === 'setup') {
+// Those configs never pass --help, so handling it first leaves server startup unchanged.
+if (process.argv[2] === '--help' || process.argv[2] === '-h') {
+  process.stdout.write(`${CLI_USAGE}\n`);
+} else if (process.argv[2] === 'setup') {
   const { main } = await import('./setup/main.ts');
   process.exitCode = await main(process.argv.slice(3));
 } else await serve();

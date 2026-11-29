@@ -5,7 +5,7 @@ import { fakeClients } from '../support/clients.ts';
 import { navidromeFixture } from '../support/navidrome.ts';
 import { password, scriptedPrompts, text } from '../support/prompts.ts';
 import type { Answer } from '../support/prompts.ts';
-import { parseSetupArgs } from '../../src/setup/flags.ts';
+import { SETUP_OPTION_NAMES, parseSetupArgs } from '../../src/setup/flags.ts';
 import type { SetupFlags } from '../../src/setup/flags.ts';
 import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
 import { runSetup } from '../../src/setup/run.ts';
@@ -27,6 +27,7 @@ const ENV = { NAVIDROME_PASSWORD: 'secret-password' };
 function flags(args: string[], env: Record<string, string | undefined> = ENV): SetupFlags {
   const parsed = parseSetupArgs(args, env);
   if ('error' in parsed) assert.fail(parsed.error);
+  if ('help' in parsed) assert.fail('parsed as --help');
   return parsed;
 }
 
@@ -212,6 +213,34 @@ test('an unsupported client or malformed URL is rejected before anything runs', 
     flags(['--url', 'https://music.example.com/rest/'], {}).navidrome.url,
     'https://music.example.com',
   );
+});
+
+test('--help and -h return the setup usage, which names every accepted option and secret variable', () => {
+  for (const args of [['--help'], ['-h']]) {
+    const parsed = parseSetupArgs(args, {});
+    assert.ok('help' in parsed, JSON.stringify(parsed));
+    // Driven by the parser's own option list, so a new flag fails here until documented.
+    assert.ok(SETUP_OPTION_NAMES.includes('--url') && SETUP_OPTION_NAMES.includes('-y'));
+    for (const name of [...SETUP_OPTION_NAMES, 'NAVIDROME_PASSWORD', 'AUDIOMUSE_API_TOKEN'])
+      assert.match(parsed.help, new RegExp(`(^|[\\s,])${name}([\\s,]|$)`, 'm'), name);
+  }
+});
+
+test('help wins over missing --yes values and malformed URLs', () => {
+  const usage = parseSetupArgs(['--help'], {});
+  for (const args of [
+    ['--yes', '--help'],
+    ['--url', 'bad', '--help'],
+    ['-h', '--client', 'emacs'],
+  ])
+    assert.deepEqual(parseSetupArgs(args, {}), usage);
+});
+
+test('an unknown option points at --help', () => {
+  const parsed = parseSetupArgs(['--bogus'], {});
+  assert.ok('error' in parsed);
+  assert.match(parsed.error, /^Unknown option --bogus\./);
+  assert.match(parsed.error, /--help/);
 });
 
 test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest path', () => {

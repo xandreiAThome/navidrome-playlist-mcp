@@ -42,7 +42,8 @@ of writing it.
 
 ### Run setup without prompts
 
-Flags answer setup's questions so it can run from a script:
+Flags answer setup's questions so it can run from a script. Run `setup --help`
+to list them, or `navidrome-playlist-mcp --help` for the top-level commands:
 
 | Flag                    | Answers                                                                           |
 | ----------------------- | --------------------------------------------------------------------------------- |
@@ -51,6 +52,7 @@ Flags answer setup's questions so it can run from a script:
 | `--client <id>`         | A client to install into; repeat for several. `manual` prints the config to copy. |
 | `--audiomuse-url <url>` | Sets up AudioMuse at this URL.                                                    |
 | `--yes`, `-y`           | Asks nothing; see below.                                                          |
+| `-h`, `--help`          | Prints setup's usage and exits; other flags are ignored.                          |
 
 Client IDs are `claude-code`, `claude-desktop`, `vscode`, `cursor`, `codex`,
 `gemini-cli`, `github-copilot-cli`, `windsurf`, `opencode`, and `manual`. Secrets are never

@@ -30,3 +30,11 @@ unchanged; this decision changes installation, not behavior.
   already supports the targeted clients' differing formats (JSON, JSONC, TOML).
 - Project-scope client configs: rejected because a music library is not tied to a
   code project and project files risk committing credentials.
+- Floating installs (`@latest` or a bare package name), as most npm-distributed
+  MCP servers recommend: rejected because every launch would then migrate the
+  database without the user deciding, and migrations are one-way: an older
+  release refuses a newer schema. Pinning keeps each upgrade an explicit step.
+- An update check in the server at startup: rejected because MCP clients do not
+  show a stdio server's stderr, and it would add a network request to npm on
+  every launch. If users get stuck on old releases, `setup`, which runs in a
+  terminal, is where a notice would reach them.
