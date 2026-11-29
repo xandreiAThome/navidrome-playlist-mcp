@@ -40,6 +40,9 @@ async function setup(script: Answer[], fake: ReturnType<typeof fakeClients>) {
   return { session, entry };
 }
 
+const multiselects = (session: ReturnType<typeof scriptedPrompts>) =>
+  session.events.flatMap((e) => (e.kind === 'multiselect' ? [e] : []));
+
 /** Accepts the saved Navidrome values as offered. */
 const acceptSaved = (): Answer[] => [
   text(/Navidrome URL/, remote.config.url),
@@ -142,6 +145,160 @@ test('saved AudioMuse settings are offered, kept, and verified again', async () 
   } finally {
     await audio.close();
   }
+});
+
+test('entries that match apart from the version are reused without asking which', async () => {
+  const fake = fakeClients({
+    entries: { 'claude-code': saved('0.1.0'), cursor: saved('0.2.0') },
+  });
+  const { session } = await setup(
+    [
+      ...acceptSaved(),
+      multiselect(/install/i, ['claude-code', 'cursor']),
+      confirm(/Overwrite/, true),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  assert.equal(
+    session.events.some((e) => e.kind === 'select'),
+    false,
+  );
+  assert.deepEqual(fake.written, [
+    { id: 'claude-code', entry: saved('9.8.7') },
+    { id: 'cursor', entry: saved('9.8.7') },
+  ]);
+});
+
+test('differing entries ask which client to start from, showing differences with secrets masked', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': saved('0.1.0', {
+        NAVIDROME_URL: 'http://old.example.com',
+        NAVIDROME_PASSWORD: 'old-password',
+      }),
+      cursor: saved('0.2.0'),
+      vscode: saved('0.2.0', { NAVIDROME_PASSWORD: 'old-password' }),
+    },
+  });
+  const { session } = await setup(
+    [
+      { kind: 'select', message: /Start from/, value: 'cursor' },
+      ...acceptSaved(),
+      multiselect(/install/i, ['cursor']),
+      confirm(/Go back and select Claude Code, VS Code\?/, false),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+
+  assert.deepEqual(session.events.slice(0, 2), [
+    {
+      kind: 'note',
+      title: 'The saved navidrome entries differ',
+      message: [
+        'NAVIDROME_URL',
+        '  Claude Code: http://old.example.com',
+        `  VS Code: ${remote.config.url}`,
+        `  Cursor: ${remote.config.url}`,
+        'NAVIDROME_PASSWORD',
+        '  Claude Code: ******** (1)',
+        '  VS Code: ******** (1)',
+        '  Cursor: ******** (2)',
+      ].join('\n'),
+    },
+    {
+      kind: 'select',
+      message: 'Start from which client’s entry?',
+      choices: [
+        { value: 'claude-code', label: 'Claude Code', hint: '0.1.0' },
+        { value: 'vscode', label: 'VS Code', hint: '0.2.0' },
+        { value: 'cursor', label: 'Cursor', hint: '0.2.0' },
+      ],
+    },
+  ]);
+  assert.deepEqual(session.events[2], {
+    kind: 'text',
+    message: 'Navidrome URL',
+    initial: remote.config.url,
+  });
+  assert.deepEqual(fake.written, [{ id: 'cursor', entry: saved('9.8.7') }]);
+  const shown = JSON.stringify(session.events);
+  for (const secret of ['secret-password', 'old-password'])
+    assert.equal(shown.includes(secret), false, secret);
+});
+
+test('clients with an entry are preselected and show its version, alongside detected ones', async () => {
+  const fake = fakeClients({
+    detected: ['cursor'],
+    entries: { 'claude-desktop': saved('0.1.0') },
+  });
+  const { session } = await setup(
+    [...acceptSaved(), multiselect(/install/i, ['claude-desktop']), confirm(/Overwrite/, true)],
+    fake,
+  );
+  const asked = multiselects(session)[0];
+  assert.deepEqual(asked?.initial, ['claude-desktop', 'cursor']);
+  assert.deepEqual(asked?.choices?.slice(0, 3), [
+    {
+      value: 'claude-desktop',
+      label: 'Claude Desktop',
+      hint: '0.1.0 installed, /home/tester/claude-desktop.json',
+    },
+    { value: 'cursor', label: 'Cursor', hint: 'detected, /home/tester/cursor.json' },
+    { value: 'claude-code', label: 'Claude Code', hint: '/home/tester/claude-code.json' },
+  ]);
+});
+
+const OLDER_WARNING =
+  'Claude Code is on 0.1.0, which will fail to start once 9.8.7 migrates the shared database.';
+const GO_BACK = /Go back and select/;
+
+test('leaving out a client on an older version warns and goes back by default', async () => {
+  const fake = fakeClients({ entries: { 'claude-code': saved('0.1.0'), cursor: saved('0.1.0') } });
+  const { session } = await setup(
+    [
+      ...acceptSaved(),
+      multiselect(/install/i, ['cursor']),
+      confirm(GO_BACK, true),
+      multiselect(/install/i, ['claude-code', 'cursor']),
+      confirm(/Overwrite/, true),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  assert.deepEqual(session.messages('warn'), [OLDER_WARNING]);
+  const [, again] = multiselects(session);
+  assert.deepEqual(again?.initial, ['claude-code', 'cursor']);
+  assert.deepEqual(
+    session.events.find((e) => e.kind === 'confirm' && GO_BACK.test(e.message)),
+    { kind: 'confirm', message: 'Go back and select Claude Code?', initial: true },
+  );
+  assert.deepEqual(
+    fake.written.map((w) => w.id),
+    ['claude-code', 'cursor'],
+  );
+});
+
+test('an older client can still be left out after the warning', async () => {
+  const fake = fakeClients({
+    entries: { 'claude-code': saved('0.1.0'), cursor: saved('0.1.0'), vscode: saved('9.9.0') },
+  });
+  const { session } = await setup(
+    [
+      ...acceptSaved(),
+      multiselect(/install/i, ['cursor']),
+      confirm(GO_BACK, false),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  // VS Code is newer than the version written, so leaving it out is not warned about.
+  assert.deepEqual(session.messages('warn'), [OLDER_WARNING]);
+  assert.deepEqual(
+    fake.written.map((w) => w.id),
+    ['cursor'],
+  );
 });
 
 test('declining AudioMuse drops its saved settings', async () => {

@@ -1,4 +1,4 @@
-import { manualConfig } from '../install/entry.ts';
+import { compareVersions, entryVersion, manualConfig } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupInterrupted } from '../prompts/prompts.ts';
 import type { Choice, Prompts } from '../prompts/prompts.ts';
@@ -42,8 +42,8 @@ export interface Clients {
   install(id: ClientId, entry: ServerEntry): InstallOutcome;
 }
 
-const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
-const MASK = '********';
+export const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
+export const MASK = '********';
 
 /**
  * Line diff of two entries, field by field; secret values are never shown, only
@@ -100,11 +100,36 @@ const MANUAL = 'manual';
 export type Selection = ClientId | typeof MANUAL;
 
 /**
- * Asks which clients to install into, detected ones first and preselected, and
- * installs the entry into each. The manual option prints the entry to copy.
- * A given selection is used without asking; `overwrite` replaces existing
- * entries without confirming, still showing what changes. Returns whether
- * the entry reached the user: written to a client or printed to copy.
+ * Clients left out of the selection whose entry pins an older release than
+ * `version`, with the release each pins. They share the database that the
+ * newer release migrates.
+ */
+function olderLeftOut(
+  ordered: Client[],
+  existing: Map<ClientId, ServerEntry>,
+  selected: Selection[],
+  version: string | undefined,
+): { client: Client; from: string }[] {
+  if (version === undefined) return [];
+  return ordered.flatMap((client) => {
+    const saved = existing.get(client.id);
+    const from = saved && entryVersion(saved);
+    const older =
+      !selected.includes(client.id) &&
+      from !== undefined &&
+      (compareVersions(from, version) ?? 0) < 0;
+    return older ? [{ client, from }] : [];
+  });
+}
+
+/**
+ * Asks which clients to install into, preselecting detected ones and every one
+ * with an entry (listed first, with the version it runs), and installs the
+ * entry into each. The manual option prints the entry to copy. Leaving out a
+ * client on an older version warns and offers to go back. A given selection is
+ * used without asking, only warning; `overwrite` replaces existing entries
+ * without confirming, still showing what changes. Returns whether the entry
+ * reached the user: written to a client or printed to copy.
  */
 export async function clientStep(
   prompts: Prompts,
@@ -113,23 +138,50 @@ export async function clientStep(
   { selection, overwrite = false }: { selection?: Selection[]; overwrite?: boolean } = {},
 ): Promise<boolean> {
   const all = await clients.list();
-  const ordered = [...all.filter((c) => c.detected), ...all.filter((c) => !c.detected)];
+  const existing = new Map<ClientId, ServerEntry>();
+  for (const client of all) {
+    const saved = await clients.read(client.id);
+    if (saved) existing.set(client.id, saved);
+  }
+  const preselected = (c: Client) => c.detected || existing.has(c.id);
+  const ordered = [...all.filter(preselected), ...all.filter((c) => !preselected(c))];
+  const hint = (c: Client) => {
+    const saved = existing.get(c.id);
+    const version = saved && entryVersion(saved);
+    const installed = saved && (version ? `${version} installed` : 'unrecognized entry');
+    return [c.detected && 'detected', installed, c.configPath].filter(Boolean).join(', ');
+  };
   const choices: Choice<Selection>[] = [
-    ...ordered.map((c) => ({
-      value: c.id,
-      label: c.name,
-      hint: c.detected ? `detected, ${c.configPath}` : c.configPath,
-    })),
+    ...ordered.map((c) => ({ value: c.id, label: c.name, hint: hint(c) })),
     { value: MANUAL, label: 'Show config to copy manually' },
   ];
-  const selected =
-    selection ??
-    (await prompts.multiselect<Selection>({
-      message: 'Install the server into which clients?',
-      choices,
-      initial: ordered.filter((c) => c.detected).map((c) => c.id),
-      required: true,
-    }));
+  const version = entryVersion(entry);
+  let initial: Selection[] = ordered.filter(preselected).map((c) => c.id);
+  let selected: Selection[];
+  for (;;) {
+    selected =
+      selection ??
+      (await prompts.multiselect<Selection>({
+        message: 'Install the server into which clients?',
+        choices,
+        initial,
+        required: true,
+      }));
+    const older = olderLeftOut(ordered, existing, selected, version);
+    for (const { client, from } of older)
+      prompts.log.warn(
+        `${client.name} is on ${from}, which will fail to start once ${version} migrates the shared database.`,
+      );
+    // A given selection was not asked for, so there is nothing to go back to.
+    if (selection || !older.length) break;
+    const back = await prompts.confirm({
+      message: `Go back and select ${older.map(({ client }) => client.name).join(', ')}?`,
+      initial: true,
+    });
+    if (!back) break;
+    const add = new Set<Selection>([...selected, ...older.map(({ client }) => client.id)]);
+    initial = choices.map((c) => c.value).filter((value) => add.has(value));
+  }
   let showManual = selected.includes(MANUAL);
   let printed = false;
   const written: string[] = [];

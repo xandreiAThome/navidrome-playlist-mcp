@@ -337,7 +337,7 @@ test('declining the overwrite leaves that client unchanged and still installs th
 });
 
 test('cancelling after some clients were written reports what was written', async () => {
-  const fake = fakeClients({ entries: { cursor: OLD_ENTRY() } });
+  const fake = fakeClients({ detected: ['claude-code'], entries: { cursor: OLD_ENTRY() } });
   const session = scriptedPrompts([
     ...RETYPED(),
     multiselect(CLIENTS_PROMPT, ['claude-code', 'cursor']),

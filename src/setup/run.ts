@@ -24,6 +24,8 @@ export type SetupOptions = {
 /**
  * Runs the setup steps in order. Each step verifies its own settings before
  * returning them, so the resulting entry only carries working configuration.
+ * An existing entry in any client supplies defaults, which are verified like
+ * typed values; its other env keys carry over unchanged.
  * Unattended (`--yes`), a question that flags cannot answer fails setup with
  * SetupFailed before anything is written; existing entries are
  * overwritten without confirmation.
