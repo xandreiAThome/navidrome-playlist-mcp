@@ -8,6 +8,18 @@ export function serverEntry(version: string, env: Record<string, string>): Serve
   return { command: 'npx', args: ['-y', `${PACKAGE_NAME}@${version}`], env };
 }
 
+/**
+ * The release an entry pins, as `[major, minor, patch]`, or undefined when its
+ * arguments do not pin one setup would write (for example, a hand-edited entry).
+ */
+export function pinnedVersion(entry: ServerEntry): [number, number, number] | undefined {
+  const prefix = `${PACKAGE_NAME}@`;
+  const pins = entry.args.filter((arg) => arg.startsWith(prefix));
+  if (pins.length !== 1) return undefined;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(pins[0]!.slice(prefix.length));
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
 /** The entry in the common `mcpServers` JSON shape, for copying by hand. */
 export function manualConfig(entry: ServerEntry): string {
   return JSON.stringify({ mcpServers: { [ENTRY_NAME]: entry } }, null, 2);
