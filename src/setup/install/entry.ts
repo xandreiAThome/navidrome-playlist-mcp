@@ -8,6 +8,13 @@ export function serverEntry(version: string, env: Record<string, string>): Serve
   return { command: 'npx', args: ['-y', `${PACKAGE_NAME}@${version}`], env };
 }
 
+/** The release an entry pins, or undefined when it does not run this package as setup writes it. */
+export function entryVersion(entry: ServerEntry): string | undefined {
+  const prefix = `${PACKAGE_NAME}@`;
+  const pinned = entry.args.find((arg) => arg.startsWith(prefix));
+  return entry.command === 'npx' && pinned ? pinned.slice(prefix.length) || undefined : undefined;
+}
+
 /**
  * The release an entry pins, as `[major, minor, patch]`, or undefined when its
  * arguments do not pin one setup would write (for example, a hand-edited entry).

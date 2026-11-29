@@ -5,6 +5,7 @@ import { serverEntry } from './install/entry.ts';
 import type { ServerEntry } from './install/entry.ts';
 import type { SetupFlags } from './flags.ts';
 import { navidromeStep } from './steps/navidrome.ts';
+import { carriedOver, savedEnv } from './steps/saved.ts';
 import { unattended } from './prompts/prompts.ts';
 import type { Prompts } from './prompts/prompts.ts';
 
@@ -23,6 +24,8 @@ export type SetupOptions = {
 /**
  * Runs the setup steps in order. Each step verifies its own settings before
  * returning them, so the resulting entry only carries working configuration.
+ * An existing entry in any client supplies defaults, which are verified like
+ * typed values; its other env keys carry over unchanged.
  * Unattended (`--yes`), a question that flags cannot answer fails setup with
  * SetupFailed before anything is written; existing entries are
  * overwritten without confirmation.
@@ -35,14 +38,25 @@ export async function runSetup({
   flags = { navidrome: {}, yes: false },
 }: SetupOptions): Promise<ServerEntry> {
   if (flags.yes) prompts = unattended(prompts);
-  const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome);
+  const saved = (await savedEnv(prompts, clients)) ?? {};
+  const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome, {
+    ...(saved.NAVIDROME_URL !== undefined && { url: saved.NAVIDROME_URL }),
+    ...(saved.NAVIDROME_USERNAME !== undefined && { username: saved.NAVIDROME_USERNAME }),
+    ...(saved.NAVIDROME_PASSWORD !== undefined && { password: saved.NAVIDROME_PASSWORD }),
+  });
   const audiomuse = await audioMuseStep(
     prompts,
     navidrome.url,
     timeoutMs,
     flags.audiomuse ?? (flags.yes ? false : undefined),
+    {
+      ...(saved.AUDIOMUSE_URL !== undefined && { url: saved.AUDIOMUSE_URL }),
+      ...(saved.AUDIOMUSE_API_TOKEN !== undefined && { token: saved.AUDIOMUSE_API_TOKEN }),
+      ...(saved.AUDIOMUSE_SERVER !== undefined && { server: saved.AUDIOMUSE_SERVER }),
+    },
   );
   const entry = serverEntry(version, {
+    ...carriedOver(saved),
     NAVIDROME_URL: navidrome.url,
     NAVIDROME_USERNAME: navidrome.username,
     NAVIDROME_PASSWORD: navidrome.password,

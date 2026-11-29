@@ -53,22 +53,30 @@ const askUsername = (prompts: Prompts, initial?: string) =>
   });
 const askPassword = (prompts: Prompts) =>
   prompts.password({ message: 'Navidrome password', validate: required('password') });
+const keepPassword = (prompts: Prompts) =>
+  prompts.confirm({ message: 'Keep the saved Navidrome password?', initial: true });
 
 /**
  * Asks for the Navidrome account and returns it only once it verifies. A failure
  * is explained and the value at fault is asked again; setup never continues with
  * a failing account. Given values are tried before asking; they are asked
- * again only when they fail.
+ * again only when they fail. Saved values, from an existing entry, are offered
+ * as defaults: the URL and username to edit, the password to keep unseen.
  */
 export async function navidromeStep(
   prompts: Prompts,
   timeoutMs: number,
   given: Partial<NavidromeAccount> = {},
+  saved: Partial<NavidromeAccount> = {},
 ): Promise<NavidromeAccount> {
   const account = {
-    url: given.url ?? (await askUrl(prompts, NAVIDROME_URL)),
-    username: given.username ?? (await askUsername(prompts)),
-    password: given.password ?? (await askPassword(prompts)),
+    url: given.url ?? (await askUrl(prompts, NAVIDROME_URL, saved.url)),
+    username: given.username ?? (await askUsername(prompts, saved.username)),
+    password:
+      given.password ??
+      (saved.password !== undefined && (await keepPassword(prompts))
+        ? saved.password
+        : await askPassword(prompts)),
   };
   for (;;) {
     const verdict = await verify(account, timeoutMs, prompts);
