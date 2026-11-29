@@ -19,25 +19,37 @@ const askToken = (prompts: Prompts) =>
  * deployment authenticates, runs a supported release, and exposes the given
  * Navidrome as a media server; returns undefined when the user declines or skips.
  * Given settings opt in without asking; `false` declines without asking.
+ * Saved settings, from an existing entry, make opting in the default and are
+ * offered as defaults: the URL to edit, the token to keep unseen, the server
+ * to choose.
  */
 export async function audioMuseStep(
   prompts: Prompts,
   navidromeUrl: string,
   timeoutMs: number,
   given?: { url: string; token?: string } | false,
+  saved: Partial<AudioMuseSettings> = {},
 ): Promise<AudioMuseSettings | undefined> {
   if (given === false) return undefined;
   if (
     !given &&
-    !(await prompts.confirm({ message: 'Set up AudioMuse recommendations?', initial: false }))
+    !(await prompts.confirm({
+      message: 'Set up AudioMuse recommendations?',
+      initial: saved.url !== undefined,
+    }))
   )
     return undefined;
   const settings = {
-    url: given ? given.url : await askUrl(prompts, AUDIOMUSE_URL),
-    token: given?.token ?? (await askToken(prompts)),
+    url: given ? given.url : await askUrl(prompts, AUDIOMUSE_URL, saved.url),
+    token:
+      given?.token ??
+      (saved.token !== undefined &&
+      (await prompts.confirm({ message: 'Keep the saved AudioMuse API token?', initial: true }))
+        ? saved.token
+        : await askToken(prompts)),
   };
   for (;;) {
-    const verdict = await verify(settings, navidromeUrl, timeoutMs, prompts);
+    const verdict = await verify(settings, navidromeUrl, timeoutMs, prompts, saved.server);
     if ('server' in verdict) return { ...settings, server: verdict.server };
     if (
       verdict.skippable &&
@@ -63,6 +75,7 @@ async function verify(
   navidromeUrl: string,
   timeoutMs: number,
   prompts: Prompts,
+  savedServer?: string,
 ): Promise<Verdict> {
   // No server yet: the version and server listings do not need one.
   const audiomuse = new AudioMuse({ ...settings, server: '', budgetMs: timeoutMs }, navidromeUrl);
@@ -108,6 +121,9 @@ async function verify(
       ? servers[0]!.server_id
       : await prompts.select({
           message: 'Which AudioMuse media server is this Navidrome?',
+          ...(servers.some((server) => server.server_id === savedServer) && {
+            initial: savedServer,
+          }),
           choices: servers.map((server) => ({
             value: server.server_id,
             label: server.name,

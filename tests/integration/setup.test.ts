@@ -170,6 +170,14 @@ const ACCOUNT = () => [
   password(PASSWORD_PROMPT, 'secret-password'),
   DECLINE_AUDIOMUSE,
 ];
+/** The account typed again over a saved entry, replacing its password. */
+const RETYPED = () => [
+  text(URL_PROMPT, remote.config.url),
+  text(USERNAME_PROMPT, 'tester'),
+  confirm(/Keep the saved Navidrome password\?/, false),
+  password(PASSWORD_PROMPT, 'secret-password'),
+  DECLINE_AUDIOMUSE,
+];
 const ENTRY = () => ({
   command: 'npx',
   args: ['-y', '@xandreiathome/navidrome-playlist-mcp@9.8.7'],
@@ -282,7 +290,7 @@ const OLD_ENTRY = () => ({
 test('rerunning shows what changes in an existing entry, secrets masked, and overwrites on confirmation', async () => {
   const fake = fakeClients({ detected: ['claude-code'], entries: { 'claude-code': OLD_ENTRY() } });
   const session = await setup(
-    ACCOUNT(),
+    RETYPED(),
     [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, true)],
     fake.clients,
   );
@@ -320,7 +328,7 @@ test('rerunning shows what changes in an existing entry, secrets masked, and ove
 test('declining the overwrite leaves that client unchanged and still installs the others', async () => {
   const fake = fakeClients({ entries: { 'claude-code': OLD_ENTRY() } });
   const session = await setup(
-    ACCOUNT(),
+    RETYPED(),
     [multiselect(CLIENTS_PROMPT, ['claude-code', 'cursor']), confirm(/Overwrite/, false)],
     fake.clients,
   );
@@ -331,7 +339,7 @@ test('declining the overwrite leaves that client unchanged and still installs th
 test('cancelling after some clients were written reports what was written', async () => {
   const fake = fakeClients({ entries: { cursor: OLD_ENTRY() } });
   const session = scriptedPrompts([
-    ...ACCOUNT(),
+    ...RETYPED(),
     multiselect(CLIENTS_PROMPT, ['claude-code', 'cursor']),
     // No answer to the Cursor overwrite: the user cancels there.
   ]);
@@ -357,7 +365,7 @@ test('cancelling after some clients were written reports what was written', asyn
 
 test('an entry that already matches is not rewritten or confirmed', async () => {
   const fake = fakeClients({ entries: { cursor: ENTRY() } });
-  const session = await setup(ACCOUNT(), [multiselect(CLIENTS_PROMPT, ['cursor'])], fake.clients);
+  const session = await setup(RETYPED(), [multiselect(CLIENTS_PROMPT, ['cursor'])], fake.clients);
   assert.deepEqual(fake.written, []);
   assert.deepEqual(session.messages('info'), ['Cursor is already up to date.']);
 });
