@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { entryVersion } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
+import { SetupFailed } from '../prompts/prompts.ts';
 import type { Prompts } from '../prompts/prompts.ts';
 import { MASK, SECRET } from './clients.ts';
 import type { Client, Clients } from './clients.ts';
@@ -57,11 +58,13 @@ function differences(saved: Saved[]): string {
  * The env of the entry to start from, read from every supported client whether
  * detected or not. Entries that match apart from the version are one source;
  * otherwise the user picks the client, after seeing how they differ. Undefined
- * when no client holds an entry setup can reuse.
+ * when no client holds an entry setup can reuse. Unattended, differing
+ * entries fail with SetupFailed instead of asking.
  */
 export async function savedEnv(
   prompts: Prompts,
   clients: Clients,
+  { unattended = false } = {},
 ): Promise<Record<string, string> | undefined> {
   const saved: Saved[] = [];
   for (const client of await clients.list()) {
@@ -72,6 +75,17 @@ export async function savedEnv(
   if (!first) return undefined;
   if (saved.every(({ entry }) => isDeepStrictEqual(entry.env, first.entry.env)))
     return first.entry.env;
+  if (unattended) {
+    // Names clients only: the differing values may be addresses or accounts.
+    const names = saved.map(({ client }) => client.name);
+    const listed =
+      names.length === 2
+        ? names.join(' and ')
+        : `${names.slice(0, -1).join(', ')}, and ${names.at(-1)}`;
+    throw new SetupFailed(
+      `The saved entries in ${listed} differ, so --yes cannot choose one. Nothing was written; run setup without --yes to choose.`,
+    );
+  }
   prompts.note(differences(saved), 'The saved navidrome entries differ');
   const id = await prompts.select({
     message: 'Start from which client’s entry?',

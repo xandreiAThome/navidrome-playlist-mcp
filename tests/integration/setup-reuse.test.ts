@@ -5,6 +5,8 @@ import { navidromeFixture } from '../support/navidrome.ts';
 import { fakeClients } from '../support/clients.ts';
 import { confirm, multiselect, password, scriptedPrompts, text } from '../support/prompts.ts';
 import type { Answer } from '../support/prompts.ts';
+import { parseSetupArgs } from '../../src/setup/flags.ts';
+import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
 import { runSetup } from '../../src/setup/run.ts';
 
 let remote: Awaited<ReturnType<typeof navidromeFixture>>;
@@ -320,4 +322,126 @@ test('declining AudioMuse drops its saved settings', async () => {
     fake,
   );
   assert.deepEqual(entry, saved('9.8.7'));
+});
+
+/** Runs `setup --yes` with the arguments and environment; nothing is scripted. */
+function setupYes(
+  args: string[],
+  fake: ReturnType<typeof fakeClients>,
+  env: Record<string, string> = {},
+) {
+  const flags = parseSetupArgs(['--yes', ...args], env);
+  if ('error' in flags) assert.fail(flags.error);
+  if ('help' in flags) assert.fail('parsed as --help');
+  const session = scriptedPrompts([]);
+  const run = runSetup({
+    prompts: session.prompts,
+    clients: fake.clients,
+    version: '9.8.7',
+    timeoutMs: 1000,
+    flags,
+  });
+  return { session, run };
+}
+
+test('--yes upgrades an existing entry from its saved values alone', async () => {
+  const custom = { NAVIDROME_DB_PATH: '/data/playlists.sqlite' };
+  const fake = fakeClients({ entries: { 'claude-code': saved('0.1.0', custom) } });
+  const { session, run } = setupYes(['--client', 'claude-code'], fake);
+  await run;
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7', custom) }]);
+  assert.equal(JSON.stringify(session.events).includes('secret-password'), false);
+});
+
+test('--yes warns about an older client left out of --client and continues', async () => {
+  const fake = fakeClients({ entries: { 'claude-code': saved('0.1.0'), cursor: saved('0.1.0') } });
+  const { session, run } = setupYes(['--client', 'cursor'], fake);
+  await run;
+  assert.deepEqual(session.messages('warn'), [OLDER_WARNING]);
+  assert.deepEqual(fake.written, [{ id: 'cursor', entry: saved('9.8.7') }]);
+});
+
+test('--yes prefers flags and env over saved values', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': saved('0.1.0', {
+        NAVIDROME_URL: 'http://127.0.0.1:1',
+        NAVIDROME_USERNAME: 'someone-else',
+        NAVIDROME_PASSWORD: 'old-password',
+      }),
+    },
+  });
+  const { run } = setupYes(
+    ['--client', 'claude-code', '--url', remote.config.url, '--username', 'tester'],
+    fake,
+    { NAVIDROME_PASSWORD: 'secret-password' },
+  );
+  await run;
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
+});
+
+test('--yes keeps and verifies saved AudioMuse settings, including the chosen media server', async () => {
+  const audio = await audioMuseFixture();
+  try {
+    const server = (id: string) => ({
+      server_id: id,
+      name: id,
+      server_type: 'navidrome',
+      creds: { url: remote.config.url },
+    });
+    audio.controls.servers = [server('first'), server('second')];
+    const audiomuse = {
+      AUDIOMUSE_URL: audio.url,
+      AUDIOMUSE_API_TOKEN: AUDIOMUSE_TOKEN,
+      AUDIOMUSE_SERVER: 'second',
+    };
+    const fake = fakeClients({ entries: { 'claude-code': saved('0.1.0', audiomuse) } });
+    const { session, run } = setupYes(['--client', 'claude-code'], fake);
+    await run;
+    assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7', audiomuse) }]);
+    assert.ok(session.messages('success').some((m) => m.startsWith('Connected to AudioMuse')));
+  } finally {
+    await audio.close();
+  }
+});
+
+test('--yes fails without writing when saved entries differ, naming the clients only', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': saved('0.1.0', {
+        NAVIDROME_URL: 'http://old.example.com',
+        NAVIDROME_PASSWORD: 'old-password',
+      }),
+      cursor: saved('0.2.0'),
+    },
+  });
+  const { session, run } = setupYes(['--client', 'claude-code'], fake, {
+    NAVIDROME_PASSWORD: 'secret-password',
+  });
+  await assert.rejects(run, (error) => {
+    assert.ok(error instanceof SetupFailed);
+    assert.equal(
+      error.message,
+      'The saved entries in Claude Code and Cursor differ, so --yes cannot choose one. Nothing was written; run setup without --yes to choose.',
+    );
+    return true;
+  });
+  assert.deepEqual(fake.written, []);
+  const shown = JSON.stringify(session.events);
+  for (const value of ['old.example.com', remote.config.url, 'tester', 'old-password'])
+    assert.equal(shown.includes(value), false, value);
+});
+
+test('--yes without saved values fails before writing, naming what is missing', async () => {
+  const fake = fakeClients();
+  const { run } = setupYes(['--client', 'claude-code', '--username', 'tester'], fake);
+  await assert.rejects(run, (error) => {
+    assert.ok(error instanceof SetupFailed);
+    assert.equal(
+      error.message,
+      '--yes needs every value: missing --url, NAVIDROME_PASSWORD, and no existing entry supplies them. Nothing was written.',
+    );
+    return true;
+  });
+  assert.deepEqual(fake.written, []);
 });

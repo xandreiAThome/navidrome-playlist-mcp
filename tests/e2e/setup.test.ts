@@ -27,12 +27,9 @@ test('the setup subcommand is routed to setup and refuses a secret passed as a f
   assert.equal(`${failure.stdout}${failure.stderr}`.includes('hunter2'), false);
 });
 
-test('setup --yes fails fast, naming missing values, before contacting anything', async () => {
+test('setup --yes without --client fails fast before contacting anything', async () => {
   const failure = await failingSetup(['--yes', '--url', 'https://music.example.com']);
   assert.equal(failure.code, 2);
-  assert.equal(
-    failure.stderr,
-    '--yes needs every value: missing --username, NAVIDROME_PASSWORD, --client.\n',
-  );
+  assert.equal(failure.stderr, '--yes needs --client.\n');
   assert.equal(failure.stdout, '');
 });
