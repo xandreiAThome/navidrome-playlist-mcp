@@ -369,3 +369,52 @@ test('an entry that already matches is not rewritten or confirmed', async () => 
   assert.deepEqual(fake.written, []);
   assert.deepEqual(session.messages('info'), ['Cursor is already up to date.']);
 });
+
+const NEWER_ENTRY = () => ({
+  ...ENTRY(),
+  args: ['-y', '@xandreiathome/navidrome-playlist-mcp@10.0.0'],
+});
+
+test('writing an older version over an entry is labelled a downgrade, warned about, and defaults to no', async () => {
+  const fake = fakeClients({ entries: { 'claude-code': NEWER_ENTRY() } });
+  const session = await setup(
+    RETYPED(),
+    [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, false)],
+    fake.clients,
+  );
+  assert.deepEqual(session.messages('note'), [
+    [
+      '  command: npx',
+      '- args: -y @xandreiathome/navidrome-playlist-mcp@10.0.0',
+      '+ args: -y @xandreiathome/navidrome-playlist-mcp@9.8.7 (downgrade)',
+      `  NAVIDROME_URL: ${remote.config.url}`,
+      '  NAVIDROME_USERNAME: tester',
+      '  NAVIDROME_PASSWORD: ********',
+    ].join('\n'),
+  ]);
+  assert.deepEqual(session.messages('warn'), [
+    'This downgrades Claude Code from 10.0.0 to 9.8.7. If 10.0.0 has already upgraded the database, 9.8.7 may refuse to start.',
+  ]);
+  assert.deepEqual(session.events.filter((e) => e.kind === 'confirm').at(-1), {
+    kind: 'confirm',
+    message: 'Overwrite the navidrome server in Claude Code?',
+    initial: false,
+  });
+  assert.deepEqual(fake.written, []);
+});
+
+test('an entry whose version cannot be read is not labelled a downgrade', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': { ...ENTRY(), args: ['-y', '@xandreiathome/navidrome-playlist-mcp@latest'] },
+    },
+  });
+  const session = await setup(
+    RETYPED(),
+    [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, true)],
+    fake.clients,
+  );
+  assert.doesNotMatch(session.messages('note')[0]!, /downgrade/);
+  assert.deepEqual(session.messages('warn'), []);
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: ENTRY() }]);
+});

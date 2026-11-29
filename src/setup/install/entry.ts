@@ -15,25 +15,16 @@ export function entryVersion(entry: ServerEntry): string | undefined {
   return entry.command === 'npx' && pinned ? pinned.slice(prefix.length) || undefined : undefined;
 }
 
-const RELEASE = /^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/;
-
 /**
- * Orders two release versions: negative when `a` is older than `b`. A
- * prerelease is older than its release. Undefined when either is not a
- * release version, such as a hand-edited entry's.
+ * The release an entry pins, as `[major, minor, patch]`, or undefined when its
+ * arguments do not pin one setup would write (for example, a hand-edited entry).
  */
-export function compareVersions(a: string, b: string): number | undefined {
-  const [left, right] = [RELEASE.exec(a), RELEASE.exec(b)];
-  if (!left || !right) return undefined;
-  for (const i of [1, 2, 3]) {
-    const order = Number(left[i]) - Number(right[i]);
-    if (order) return order;
-  }
-  const [pre, other] = [left[4], right[4]];
-  if (pre === other) return 0;
-  if (pre === undefined) return 1;
-  if (other === undefined) return -1;
-  return pre.localeCompare(other, 'en', { numeric: true });
+export function pinnedVersion(entry: ServerEntry): [number, number, number] | undefined {
+  const prefix = `${PACKAGE_NAME}@`;
+  const pins = entry.args.filter((arg) => arg.startsWith(prefix));
+  if (pins.length !== 1) return undefined;
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(pins[0]!.slice(prefix.length));
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 
 /** The entry in the common `mcpServers` JSON shape, for copying by hand. */

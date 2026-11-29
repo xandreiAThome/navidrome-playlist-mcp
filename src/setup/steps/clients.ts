@@ -1,4 +1,4 @@
-import { compareVersions, entryVersion, manualConfig } from '../install/entry.ts';
+import { entryVersion, manualConfig, pinnedVersion } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupInterrupted } from '../prompts/prompts.ts';
 import type { Choice, Prompts } from '../prompts/prompts.ts';
@@ -46,13 +46,26 @@ export const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
 export const MASK = '********';
 
 /**
+ * The two releases when `after` pins an older one than `before`; undefined
+ * when it does not, or when either version cannot be read.
+ */
+function downgrade(before: ServerEntry, after: ServerEntry): [string, string] | undefined {
+  const from = pinnedVersion(before);
+  const to = pinnedVersion(after);
+  if (!from || !to) return undefined;
+  const order = from.findIndex((part, i) => part !== to[i]);
+  return order !== -1 && to[order]! < from[order]! ? [from.join('.'), to.join('.')] : undefined;
+}
+
+/**
  * Line diff of two entries, field by field; secret values are never shown, only
- * whether they changed. Returns undefined when the entries are equal.
+ * whether they changed, and a lower pinned version is labelled a downgrade.
+ * Returns undefined when the entries are equal.
  */
 export function entryDiff(before: ServerEntry, after: ServerEntry): string | undefined {
   const lines: string[] = [];
   let changed = false;
-  const field = (key: string, old: string | undefined, now: string | undefined) => {
+  const field = (key: string, old: string | undefined, now: string | undefined, label = '') => {
     const secret = SECRET.test(key);
     const show = (value: string) => `${key}: ${secret ? MASK : value}`;
     if (old === now) {
@@ -62,10 +75,15 @@ export function entryDiff(before: ServerEntry, after: ServerEntry): string | und
     changed = true;
     if (old !== undefined) lines.push(`- ${show(old)}`);
     if (now !== undefined)
-      lines.push(`+ ${show(now)}${secret && old !== undefined ? ' (changed)' : ''}`);
+      lines.push(`+ ${show(now)}${secret && old !== undefined ? ' (changed)' : label}`);
   };
   field('command', before.command, after.command);
-  field('args', before.args.join(' '), after.args.join(' '));
+  field(
+    'args',
+    before.args.join(' '),
+    after.args.join(' '),
+    downgrade(before, after) ? ' (downgrade)' : '',
+  );
   const keys = [...Object.keys(after.env), ...Object.keys(before.env)];
   for (const key of new Set(keys)) field(key, before.env[key], after.env[key]);
   return changed ? lines.join('\n') : undefined;
@@ -87,6 +105,13 @@ async function shouldWrite(
     return false;
   }
   prompts.note(diff, `Changes to the navidrome server in ${client.name}`);
+  const older = downgrade(existing, entry);
+  if (older) {
+    const [from, to] = older;
+    prompts.log.warn(
+      `This downgrades ${client.name} from ${from} to ${to}. If ${from} has already upgraded the database, ${to} may refuse to start.`,
+    );
+  }
   if (overwrite) return true;
   const confirmed = await prompts.confirm({
     message: `Overwrite the navidrome server in ${client.name}?`,
@@ -100,25 +125,21 @@ const MANUAL = 'manual';
 export type Selection = ClientId | typeof MANUAL;
 
 /**
- * Clients left out of the selection whose entry pins an older release than
- * `version`, with the release each pins. They share the database that the
+ * Clients left out of the selection whose entry pins an older release than the
+ * entry being written, with the release each pins. They share the database the
  * newer release migrates.
  */
 function olderLeftOut(
   ordered: Client[],
   existing: Map<ClientId, ServerEntry>,
   selected: Selection[],
-  version: string | undefined,
+  entry: ServerEntry,
 ): { client: Client; from: string }[] {
-  if (version === undefined) return [];
   return ordered.flatMap((client) => {
     const saved = existing.get(client.id);
-    const from = saved && entryVersion(saved);
-    const older =
-      !selected.includes(client.id) &&
-      from !== undefined &&
-      (compareVersions(from, version) ?? 0) < 0;
-    return older ? [{ client, from }] : [];
+    // Writing the client's entry over the new one would be a downgrade.
+    const older = saved && !selected.includes(client.id) && downgrade(entry, saved);
+    return older ? [{ client, from: older[1] }] : [];
   });
 }
 
@@ -167,7 +188,7 @@ export async function clientStep(
         initial,
         required: true,
       }));
-    const older = olderLeftOut(ordered, existing, selected, version);
+    const older = olderLeftOut(ordered, existing, selected, entry);
     for (const { client, from } of older)
       prompts.log.warn(
         `${client.name} is on ${from}, which will fail to start once ${version} migrates the shared database.`,
