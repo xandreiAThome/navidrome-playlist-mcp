@@ -8,22 +8,27 @@ export function serverEntry(version: string, env: Record<string, string>): Serve
   return { command: 'npx', args: ['-y', `${PACKAGE_NAME}@${version}`], env };
 }
 
-/** The release an entry pins, or undefined when it does not run this package as setup writes it. */
+/** Env keys whose values are never shown, only masked. */
+export const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
+export const MASK = '********';
+
+/**
+ * The release an entry pins, or undefined when it does not run this package as
+ * setup writes it (for example, a hand-edited entry).
+ */
 export function entryVersion(entry: ServerEntry): string | undefined {
   const prefix = `${PACKAGE_NAME}@`;
-  const pinned = entry.args.find((arg) => arg.startsWith(prefix));
-  return entry.command === 'npx' && pinned ? pinned.slice(prefix.length) || undefined : undefined;
+  const [pin, ...others] = entry.args.filter((arg) => arg.startsWith(prefix));
+  if (entry.command !== 'npx' || !pin || others.length) return undefined;
+  return pin.slice(prefix.length) || undefined;
 }
 
 /**
- * The release an entry pins, as `[major, minor, patch]`, or undefined when its
- * arguments do not pin one setup would write (for example, a hand-edited entry).
+ * The release an entry pins, as `[major, minor, patch]`, or undefined when
+ * `entryVersion` reads none or it is not a plain release (such as `latest`).
  */
 export function pinnedVersion(entry: ServerEntry): [number, number, number] | undefined {
-  const prefix = `${PACKAGE_NAME}@`;
-  const pins = entry.args.filter((arg) => arg.startsWith(prefix));
-  if (pins.length !== 1) return undefined;
-  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(pins[0]!.slice(prefix.length));
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(entryVersion(entry) ?? '');
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
 }
 

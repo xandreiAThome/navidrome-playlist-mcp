@@ -1,4 +1,4 @@
-import { entryVersion, manualConfig, pinnedVersion } from '../install/entry.ts';
+import { MASK, SECRET, entryVersion, manualConfig, pinnedVersion } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupInterrupted } from '../prompts/prompts.ts';
 import type { Choice, Prompts } from '../prompts/prompts.ts';
@@ -41,9 +41,6 @@ export interface Clients {
   /** Writes the setup entry, replacing any previous one and keeping other servers. */
   install(id: ClientId, entry: ServerEntry): InstallOutcome;
 }
-
-export const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
-export const MASK = '********';
 
 /**
  * The two releases when `after` pins an older one than `before`; undefined

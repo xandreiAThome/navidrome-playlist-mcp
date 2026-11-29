@@ -1,9 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import { entryVersion } from '../install/entry.ts';
+import { MASK, SECRET, entryVersion } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupFailed } from '../prompts/prompts.ts';
 import type { Prompts } from '../prompts/prompts.ts';
-import { MASK, SECRET } from './clients.ts';
 import type { Client, Clients } from './clients.ts';
 
 /** The env keys setup asks for; any other key in a saved entry carries over unchanged. */
