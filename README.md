@@ -34,9 +34,9 @@ server.
 Setup adds a `navidrome` server to each client's user-level configuration,
 pinned to the version you ran, and leaves the client's other servers alone. It
 keeps your credentials only in that entry's `env` block and makes the file
-readable only by you. To upgrade or change credentials, run setup again. When a
-client already has the entry, setup shows what would change, with secrets
-masked, and asks before overwriting. If `XDG_CONFIG_HOME` points somewhere
+readable only by you. To upgrade (see [Upgrading](#upgrading)), add a client,
+or change credentials, run setup again. When a client already has the entry,
+setup shows what would change, with secrets masked, and asks before overwriting. If `XDG_CONFIG_HOME` points somewhere
 other than `~/.config`, setup prints the OpenCode entry for you to copy instead
 of writing it.
 
@@ -58,14 +58,17 @@ Client IDs are `claude-code`, `claude-desktop`, `vscode`, `cursor`, `codex`,
 `gemini-cli`, `github-copilot-cli`, `windsurf`, `opencode`, and `manual`. Secrets are never
 flags: setup reads the password from `NAVIDROME_PASSWORD` and the AudioMuse
 token from `AUDIOMUSE_API_TOKEN`, or asks for them. Without `--yes`, setup asks
-only for what the flags leave out. `--yes` needs `--url`, `--username`,
-`--client`, and `NAVIDROME_PASSWORD` (plus `AUDIOMUSE_API_TOKEN` with
-`--audiomuse-url`), skips AudioMuse without `--audiomuse-url`, and stops before
-writing anything if a value fails its check. It overwrites an existing entry
-after showing its masked diff.
+only for what the flags leave out. `--yes` needs `--client`. On a first
+install it also needs `--url`, `--username`, and `NAVIDROME_PASSWORD` (plus
+`AUDIOMUSE_API_TOKEN` with `--audiomuse-url`); when a client already has the
+entry, its saved values fill in whatever the flags and environment leave out,
+and flags and environment win over them. Without `--audiomuse-url` or a saved
+AudioMuse setup, `--yes` skips AudioMuse. It stops before writing anything if a
+value fails its check or if the saved entries in different clients differ. It
+overwrites an existing entry after showing its masked diff.
 
 ```sh
-NAVIDROME_PASSWORD=... npx @xandreiathome/navidrome-playlist-mcp@latest setup \
+NAVIDROME_PASSWORD=... npx -y @xandreiathome/navidrome-playlist-mcp@latest setup \
   --yes --url https://music.example.com --username me --client claude-code
 ```
 
@@ -104,6 +107,48 @@ block rather than a `.env` file:
 ```
 
 Pinning the version means upgrades happen only when you change it.
+
+## Upgrading
+
+Installs are pinned to the release that wrote them, so nothing upgrades on its
+own. To upgrade to the newest release, run:
+
+```sh
+npx -y @xandreiathome/navidrome-playlist-mcp@latest setup
+```
+
+Setup starts from the entry already saved in your clients. It offers the saved
+Navidrome URL, username, and AudioMuse URL as defaults, asks whether to keep
+each saved secret without showing it, and checks every value again before
+writing; a value that fails is asked for again. If clients hold different
+entries, it shows the differences, with secrets masked, and asks which one to
+start from. Other saved settings, such as `NAVIDROME_DB_PATH`, carry over
+unchanged.
+
+Every client that already has the server is preselected and listed with the
+release it runs. For each one, setup shows what would change; confirm the diff,
+then restart the clients. To upgrade without prompts, name each client to
+upgrade:
+
+```sh
+npx -y @xandreiathome/navidrome-playlist-mcp@latest setup --yes --client claude-code
+```
+
+The [release notes on GitHub](https://github.com/xandreiAThome/navidrome-playlist-mcp/releases)
+list what changed in each release and any steps a breaking release needs.
+
+All clients share one database, so upgrade them together. A newer release may
+migrate the database, and a client left on an older release then fails to
+start. Setup warns when you leave out a client on an older release and offers
+to go back and select it; with `--yes` it warns and continues.
+
+Rolling back to an older release after a migration means restoring a copy of the
+database file taken before the upgrade, so copy it before upgrading. By default
+it is `navidrome-playlist-mcp/playlists.sqlite` in your per-user data directory
+(see [A few things to know](#a-few-things-to-know)), or the file
+`NAVIDROME_DB_PATH` names. From 0.2.1 on, running an older release's setup
+labels the change a downgrade in the diff and defaults to leaving the entry
+unchanged.
 
 ## Run locally instead
 

@@ -92,6 +92,24 @@ test('--yes overwrites an existing entry after showing the masked diff', async (
   assert.equal(JSON.stringify(session.events).includes('secret-password'), false);
 });
 
+test('--yes writes a downgrade and warns that the older release may refuse the database', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': { ...ENTRY(), args: ['-y', '@xandreiathome/navidrome-playlist-mcp@9.10.0'] },
+    },
+  });
+  const { session, run } = await setup(flags(unattended()), [], fake);
+  await run;
+  assert.deepEqual(
+    fake.written.map((w) => w.id),
+    ['claude-code', 'cursor'],
+  );
+  assert.match(session.messages('note')[0]!, /@9\.8\.7 \(downgrade\)$/m);
+  assert.deepEqual(session.messages('warn'), [
+    'This downgrades Claude Code from 9.10.0 to 9.8.7. If 9.10.0 has already upgraded the database, 9.8.7 may refuse to start.',
+  ]);
+});
+
 test('--yes stops with an error and writes nothing when the account does not verify', async () => {
   const { session, fake, run } = await setup(
     flags(unattended(), { NAVIDROME_PASSWORD: 'wrong-password' }),
@@ -182,11 +200,23 @@ test('without --yes, a flag value that fails verification is asked again', async
   assert.deepEqual(session.remaining, []);
 });
 
-test('--yes requires every value up front, naming what is missing', () => {
+test('--yes requires --client up front', () => {
   assert.deepEqual(parseSetupArgs(['--yes', '--audiomuse-url', 'http://a.example'], {}), {
-    error:
-      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN, --client.',
+    error: '--yes needs --client.',
   });
+});
+
+test('--yes fails before contacting anything when a value has no flag, env, or saved entry', async () => {
+  const { fake, run } = await setup(
+    flags(['--yes', '--client', 'cursor', '--audiomuse-url', audio.url], {}),
+  );
+  await assert.rejects(
+    run,
+    new SetupFailed(
+      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN, and no existing entry supplies them. Nothing was written.',
+    ),
+  );
+  assert.deepEqual(fake.written, []);
 });
 
 test('secrets are not accepted as flags and unknown arguments are not echoed', () => {

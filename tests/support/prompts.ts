@@ -26,6 +26,10 @@ export const multiselect = (message: RegExp, value: unknown[]): Answer => ({
   message,
   value,
 });
+/** A scripted value that accepts the prompt's default, as pressing enter does. */
+export const DEFAULT = Symbol('default');
+/** Accepts the default of a prompt of the given kind. */
+export const accept = (kind: Kind, message: RegExp): Answer => ({ kind, message, value: DEFAULT });
 
 /**
  * Answers prompts from a script in order and records everything shown. Like the
@@ -35,18 +39,23 @@ export const multiselect = (message: RegExp, value: unknown[]): Answer => ({
 export function scriptedPrompts(script: Answer[]) {
   const answers = [...script];
   const events: Event[] = [];
-  const next = (kind: Kind, message: string): unknown => {
+  const next = (kind: Kind, message: string, initial?: unknown): unknown => {
     const answer = answers.shift();
     if (!answer) throw new SetupCancelled();
     if (answer.kind !== kind || !answer.message.test(message))
       throw new Error(
         `Script expected ${answer.kind} ${answer.message}, but setup asked ${kind} "${message}"`,
       );
-    return answer.value;
+    return answer.value === DEFAULT ? initial : answer.value;
   };
-  const ask = (kind: 'text' | 'password', message: string, validate?: Validate): string => {
+  const ask = (
+    kind: 'text' | 'password',
+    message: string,
+    validate?: Validate,
+    initial?: string,
+  ): string => {
     for (;;) {
-      const value = next(kind, message) as string;
+      const value = next(kind, message, initial) as string;
       const error = validate?.(value);
       if (error === undefined) return value;
       events.push({ kind: 'invalid', message, error });
@@ -55,7 +64,7 @@ export function scriptedPrompts(script: Answer[]) {
   const prompts: Prompts = {
     async text({ message, initial, validate }) {
       events.push({ kind: 'text', message, initial });
-      return ask('text', message, validate);
+      return ask('text', message, validate, initial);
     },
     async password({ message, validate }) {
       events.push({ kind: 'password', message });
@@ -63,15 +72,15 @@ export function scriptedPrompts(script: Answer[]) {
     },
     async confirm({ message, initial }) {
       events.push({ kind: 'confirm', message, initial });
-      return next('confirm', message) as boolean;
+      return next('confirm', message, initial) as boolean;
     },
     async select<T>(options: { message: string; choices: Choice<T>[]; initial?: T }) {
       events.push({ kind: 'select', ...options });
-      return next('select', options.message) as T;
+      return next('select', options.message, options.initial) as T;
     },
     async multiselect<T>(options: { message: string; choices: Choice<T>[]; initial?: T[] }) {
       events.push({ kind: 'multiselect', ...options });
-      return next('multiselect', options.message) as T[];
+      return next('multiselect', options.message, options.initial) as T[];
     },
     log: {
       info: (message) => events.push({ kind: 'info', message }),

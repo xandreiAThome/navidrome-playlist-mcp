@@ -170,6 +170,14 @@ const ACCOUNT = () => [
   password(PASSWORD_PROMPT, 'secret-password'),
   DECLINE_AUDIOMUSE,
 ];
+/** The account typed again over a saved entry, replacing its password. */
+const RETYPED = () => [
+  text(URL_PROMPT, remote.config.url),
+  text(USERNAME_PROMPT, 'tester'),
+  confirm(/Keep the saved Navidrome password\?/, false),
+  password(PASSWORD_PROMPT, 'secret-password'),
+  DECLINE_AUDIOMUSE,
+];
 const ENTRY = () => ({
   command: 'npx',
   args: ['-y', '@xandreiathome/navidrome-playlist-mcp@9.8.7'],
@@ -279,10 +287,10 @@ const OLD_ENTRY = () => ({
   },
 });
 
-test('rerunning shows what changes in an existing entry, secrets masked, and overwrites on confirmation', async () => {
+test('rerunning shows what changes in an existing entry, secrets masked, and defaults to overwriting', async () => {
   const fake = fakeClients({ detected: ['claude-code'], entries: { 'claude-code': OLD_ENTRY() } });
   const session = await setup(
-    ACCOUNT(),
+    RETYPED(),
     [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, true)],
     fake.clients,
   );
@@ -309,7 +317,7 @@ test('rerunning shows what changes in an existing entry, secrets masked, and ove
   assert.deepEqual(session.events.filter((e) => e.kind === 'confirm').at(-1), {
     kind: 'confirm',
     message: 'Overwrite the navidrome server in Claude Code?',
-    initial: false,
+    initial: true,
   });
   assert.deepEqual(fake.written, [{ id: 'claude-code', entry: ENTRY() }]);
   const shown = JSON.stringify(session.events);
@@ -320,7 +328,7 @@ test('rerunning shows what changes in an existing entry, secrets masked, and ove
 test('declining the overwrite leaves that client unchanged and still installs the others', async () => {
   const fake = fakeClients({ entries: { 'claude-code': OLD_ENTRY() } });
   const session = await setup(
-    ACCOUNT(),
+    RETYPED(),
     [multiselect(CLIENTS_PROMPT, ['claude-code', 'cursor']), confirm(/Overwrite/, false)],
     fake.clients,
   );
@@ -329,9 +337,9 @@ test('declining the overwrite leaves that client unchanged and still installs th
 });
 
 test('cancelling after some clients were written reports what was written', async () => {
-  const fake = fakeClients({ entries: { cursor: OLD_ENTRY() } });
+  const fake = fakeClients({ detected: ['claude-code'], entries: { cursor: OLD_ENTRY() } });
   const session = scriptedPrompts([
-    ...ACCOUNT(),
+    ...RETYPED(),
     multiselect(CLIENTS_PROMPT, ['claude-code', 'cursor']),
     // No answer to the Cursor overwrite: the user cancels there.
   ]);
@@ -357,7 +365,56 @@ test('cancelling after some clients were written reports what was written', asyn
 
 test('an entry that already matches is not rewritten or confirmed', async () => {
   const fake = fakeClients({ entries: { cursor: ENTRY() } });
-  const session = await setup(ACCOUNT(), [multiselect(CLIENTS_PROMPT, ['cursor'])], fake.clients);
+  const session = await setup(RETYPED(), [multiselect(CLIENTS_PROMPT, ['cursor'])], fake.clients);
   assert.deepEqual(fake.written, []);
   assert.deepEqual(session.messages('info'), ['Cursor is already up to date.']);
+});
+
+const NEWER_ENTRY = () => ({
+  ...ENTRY(),
+  args: ['-y', '@xandreiathome/navidrome-playlist-mcp@10.0.0'],
+});
+
+test('writing an older version over an entry is labelled a downgrade, warned about, and defaults to no', async () => {
+  const fake = fakeClients({ entries: { 'claude-code': NEWER_ENTRY() } });
+  const session = await setup(
+    RETYPED(),
+    [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, false)],
+    fake.clients,
+  );
+  assert.deepEqual(session.messages('note'), [
+    [
+      '  command: npx',
+      '- args: -y @xandreiathome/navidrome-playlist-mcp@10.0.0',
+      '+ args: -y @xandreiathome/navidrome-playlist-mcp@9.8.7 (downgrade)',
+      `  NAVIDROME_URL: ${remote.config.url}`,
+      '  NAVIDROME_USERNAME: tester',
+      '  NAVIDROME_PASSWORD: ********',
+    ].join('\n'),
+  ]);
+  assert.deepEqual(session.messages('warn'), [
+    'This downgrades Claude Code from 10.0.0 to 9.8.7. If 10.0.0 has already upgraded the database, 9.8.7 may refuse to start.',
+  ]);
+  assert.deepEqual(session.events.filter((e) => e.kind === 'confirm').at(-1), {
+    kind: 'confirm',
+    message: 'Overwrite the navidrome server in Claude Code?',
+    initial: false,
+  });
+  assert.deepEqual(fake.written, []);
+});
+
+test('an entry whose version cannot be read is not labelled a downgrade', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': { ...ENTRY(), args: ['-y', '@xandreiathome/navidrome-playlist-mcp@latest'] },
+    },
+  });
+  const session = await setup(
+    RETYPED(),
+    [multiselect(CLIENTS_PROMPT, ['claude-code']), confirm(/Overwrite/, true)],
+    fake.clients,
+  );
+  assert.doesNotMatch(session.messages('note')[0]!, /downgrade/);
+  assert.deepEqual(session.messages('warn'), []);
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: ENTRY() }]);
 });
