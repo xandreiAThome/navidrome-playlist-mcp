@@ -17,6 +17,10 @@ function ownVersion(): string {
 /** Entry point for `navidrome-playlist-mcp setup`; returns the exit code. */
 export async function main(args: string[]): Promise<number> {
   const flags = parseSetupArgs(args, process.env);
+  if ('help' in flags) {
+    process.stdout.write(`${flags.help}\n`);
+    return 0;
+  }
   if ('error' in flags) {
     process.stderr.write(`${flags.error}\n`);
     return 2;

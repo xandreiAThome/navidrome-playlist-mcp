@@ -27,6 +27,7 @@ const ENV = { NAVIDROME_PASSWORD: 'secret-password' };
 function flags(args: string[], env: Record<string, string | undefined> = ENV): SetupFlags {
   const parsed = parseSetupArgs(args, env);
   if ('error' in parsed) assert.fail(parsed.error);
+  if ('help' in parsed) assert.fail('parsed as --help');
   return parsed;
 }
 
@@ -212,6 +213,41 @@ test('an unsupported client or malformed URL is rejected before anything runs', 
     flags(['--url', 'https://music.example.com/rest/'], {}).navidrome.url,
     'https://music.example.com',
   );
+});
+
+test('--help and -h return the setup usage, which names every flag and secret variable', () => {
+  for (const args of [['--help'], ['-h']]) {
+    const parsed = parseSetupArgs(args, {});
+    assert.ok('help' in parsed, JSON.stringify(parsed));
+    for (const name of [
+      '--url',
+      '--username',
+      '--client',
+      '--audiomuse-url',
+      '--yes',
+      '--help',
+      'NAVIDROME_PASSWORD',
+      'AUDIOMUSE_API_TOKEN',
+    ])
+      assert.ok(parsed.help.includes(name), name);
+  }
+});
+
+test('help wins over missing --yes values and malformed URLs', () => {
+  const usage = parseSetupArgs(['--help'], {});
+  for (const args of [
+    ['--yes', '--help'],
+    ['--url', 'bad', '--help'],
+    ['-h', '--client', 'emacs'],
+  ])
+    assert.deepEqual(parseSetupArgs(args, {}), usage);
+});
+
+test('an unknown option points at --help', () => {
+  const parsed = parseSetupArgs(['--bogus'], {});
+  assert.ok('error' in parsed);
+  assert.match(parsed.error, /^Unknown option --bogus\./);
+  assert.match(parsed.error, /--help/);
 });
 
 test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest path', () => {

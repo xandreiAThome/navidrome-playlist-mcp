@@ -20,7 +20,10 @@ async function failingSetup(args: string[]) {
 test('the setup subcommand is routed to setup and refuses a secret passed as a flag', async () => {
   const failure = await failingSetup(['--password=hunter2']);
   assert.equal(failure.code, 2);
-  assert.match(failure.stderr, /^Unknown option --password\. .*NAVIDROME_PASSWORD/);
+  assert.match(
+    failure.stderr,
+    /^Unknown option --password\. Run setup --help.*NAVIDROME_PASSWORD/s,
+  );
   assert.equal(`${failure.stdout}${failure.stderr}`.includes('hunter2'), false);
 });
 

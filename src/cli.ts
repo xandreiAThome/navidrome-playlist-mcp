@@ -32,8 +32,22 @@ async function serve() {
   }
 }
 
+const USAGE = `Usage: navidrome-playlist-mcp [command]
+
+With no command, runs the MCP server over stdio for an MCP client to start.
+
+Commands:
+  setup        Configures the server and installs it into MCP clients.
+               Run \`navidrome-playlist-mcp setup --help\` for its options.
+
+Options:
+  -h, --help   Prints this help.`;
+
 // With no subcommand the process is the stdio server, as existing client configs expect.
-if (process.argv[2] === 'setup') {
+// Those configs never pass --help, so handling it first leaves server startup unchanged.
+if (process.argv[2] === '--help' || process.argv[2] === '-h') {
+  process.stdout.write(`${USAGE}\n`);
+} else if (process.argv[2] === 'setup') {
   const { main } = await import('./setup/main.ts');
   process.exitCode = await main(process.argv.slice(3));
 } else await serve();

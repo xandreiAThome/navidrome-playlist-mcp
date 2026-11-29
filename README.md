@@ -42,7 +42,8 @@ of writing it.
 
 ### Run setup without prompts
 
-Flags answer setup's questions so it can run from a script:
+Flags answer setup's questions so it can run from a script. Run `setup --help`
+to list them:
 
 | Flag                    | Answers                                                                           |
 | ----------------------- | --------------------------------------------------------------------------------- |

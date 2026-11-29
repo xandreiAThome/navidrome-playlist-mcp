@@ -24,11 +24,30 @@ const OPTIONS = {
   'audiomuse-url': { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
 } as const;
-const USAGE =
-  'setup accepts --url, --username, --client (repeatable), --audiomuse-url, and --yes. ' +
-  'Pass the password and API token in NAVIDROME_PASSWORD and AUDIOMUSE_API_TOKEN, or enter them when asked.';
+/** Setup usage, shared by `--help` and argument errors so the two cannot drift. */
+const SETUP_USAGE = `Usage: navidrome-playlist-mcp setup [options]
+
+Sets up the MCP server interactively; flags answer questions in advance.
+
+Options:
+  --url <url>            The Navidrome URL.
+  --username <name>      The Navidrome username.
+  --client <id>          A client to install into; repeat for several.
+                         One of: ${SELECTIONS.join(', ')}.
+  --audiomuse-url <url>  Sets up AudioMuse at this URL.
+  -y, --yes              Asks nothing. Needs --url, --username, --client, and
+                         NAVIDROME_PASSWORD (plus AUDIOMUSE_API_TOKEN with
+                         --audiomuse-url).
+  -h, --help             Prints this help.
+
+Environment:
+  NAVIDROME_PASSWORD     The Navidrome password; asked for when unset.
+  AUDIOMUSE_API_TOKEN    The AudioMuse API token; asked for when unset.
+
+Secrets are never flags.`;
 
 const KNOWN = new Set(['--url', '--username', '--client', '--audiomuse-url', '--yes', '-y']);
+const HELP = new Set(['--help', '-h']);
 
 /** The option named by an unknown argument, without any value it carries. */
 const optionName = (arg: string) => (arg.startsWith('-') ? arg.split('=')[0] : undefined);
@@ -42,19 +61,21 @@ const present = (value: string | undefined) => (value ? value : undefined);
 export function parseSetupArgs(
   args: string[],
   env: Record<string, string | undefined>,
-): SetupFlags | { error: string } {
+): SetupFlags | { help: string } | { error: string } {
+  // Help wins, so other mistakes in the same command line do not hide it.
+  if (args.some((arg) => HELP.has(arg))) return { help: SETUP_USAGE };
   const unknown = args.map(optionName).find((name) => name !== undefined && !KNOWN.has(name));
   if (unknown !== undefined)
     // Only a plain option name is repeated; anything else might be a value.
     return {
-      error: `Unknown option${/^--?[a-z][a-z-]*$/i.test(unknown) ? ` ${unknown}` : ''}. ${USAGE}`,
+      error: `Unknown option${/^--?[a-z][a-z-]*$/i.test(unknown) ? ` ${unknown}` : ''}. Run setup --help for usage.\n\n${SETUP_USAGE}`,
     };
   let values;
   try {
     ({ values } = parseArgs({ args, options: OPTIONS, strict: true, allowPositionals: false }));
   } catch {
     // parseArgs messages can quote the offending argument.
-    return { error: `Invalid arguments. ${USAGE}` };
+    return { error: `Invalid arguments. Run setup --help for usage.\n\n${SETUP_USAGE}` };
   }
   const url = (flag: string, service: UrlService, value: string | undefined) => {
     if (value === undefined) return {};
