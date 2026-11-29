@@ -287,7 +287,7 @@ const OLD_ENTRY = () => ({
   },
 });
 
-test('rerunning shows what changes in an existing entry, secrets masked, and overwrites on confirmation', async () => {
+test('rerunning shows what changes in an existing entry, secrets masked, and defaults to overwriting', async () => {
   const fake = fakeClients({ detected: ['claude-code'], entries: { 'claude-code': OLD_ENTRY() } });
   const session = await setup(
     RETYPED(),
@@ -317,7 +317,7 @@ test('rerunning shows what changes in an existing entry, secrets masked, and ove
   assert.deepEqual(session.events.filter((e) => e.kind === 'confirm').at(-1), {
     kind: 'confirm',
     message: 'Overwrite the navidrome server in Claude Code?',
-    initial: false,
+    initial: true,
   });
   assert.deepEqual(fake.written, [{ id: 'claude-code', entry: ENTRY() }]);
   const shown = JSON.stringify(session.events);

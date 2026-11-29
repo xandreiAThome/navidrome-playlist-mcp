@@ -113,9 +113,10 @@ async function shouldWrite(
     );
   }
   if (overwrite) return true;
+  // Only a downgrade defaults to keeping the entry; anything else is the upgrade setup is for.
   const confirmed = await prompts.confirm({
     message: `Overwrite the navidrome server in ${client.name}?`,
-    initial: false,
+    initial: !older,
   });
   if (!confirmed) prompts.log.info(`Left ${client.name} unchanged.`);
   return confirmed;
