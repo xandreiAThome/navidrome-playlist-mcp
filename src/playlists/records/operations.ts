@@ -52,6 +52,13 @@ export const updateOperationSchema = z.object({
   recovery: z.array(z.object({ key: text, fingerprint: text, action: text, reason: text })),
 });
 export type UpdateOperation = z.infer<typeof updateOperationSchema>;
+
+/** Update statuses that need no recovery; any other status keeps the target blocked. */
+export const closedUpdateStatuses: readonly UpdateOperation['status'][] = [
+  'succeeded',
+  'reconciled',
+  'no_changes',
+];
 export const operationSchema = z.object({
   id: text,
   draftId: text,

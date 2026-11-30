@@ -3,6 +3,7 @@ import type { Config } from '../config.ts';
 import type { RemotePlaylist } from '../library.ts';
 import { targetSchema } from './records/drafts.ts';
 import type { UpdateDraft } from './records/drafts.ts';
+import { closedUpdateStatuses as closed } from './records/operations.ts';
 import type { UpdateComparison, UpdateOperation } from './records/operations.ts';
 import { Problem } from '../problem.ts';
 import type { ToolInput } from '../tools/inputs.ts';
@@ -74,8 +75,6 @@ function compare(operation: UpdateOperation, current: RemotePlaylist): UpdateCom
     fromIntended: difference(operation.intended, current),
   };
 }
-
-const closed: UpdateOperation['status'][] = ['succeeded', 'reconciled', 'no_changes'];
 
 export class Updates {
   private readonly journal: Journal<'update'>;
@@ -283,18 +282,15 @@ export class Updates {
       );
       const current = await run.remote(() => this.target(operation.target.id));
       const succeeded = same(current, operation.intended);
-      return run.finish(
-        {
-          ...operation,
-          current,
-          comparison: compare(operation, current),
-          status: succeeded ? 'succeeded' : 'verification_failed',
-        },
-        { blocked: !succeeded },
-      );
+      return run.finish({
+        ...operation,
+        current,
+        comparison: compare(operation, current),
+        status: succeeded ? 'succeeded' : 'verification_failed',
+      });
     } catch (error) {
       if (isOperationBusy(error)) throw error;
-      return run.finish({ ...operation, status: 'unknown_outcome' }, { blocked: true });
+      return run.finish({ ...operation, status: 'unknown_outcome' });
     }
   }
 
@@ -366,7 +362,7 @@ export class Updates {
       }
       return run.finish(decided);
     } catch (error) {
-      releaseAfter(error, () => run.finish(operation, { blocked: true }));
+      releaseAfter(error, () => run.finish(operation));
     }
   }
 }

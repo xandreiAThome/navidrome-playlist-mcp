@@ -164,11 +164,11 @@ export class Run<K extends OperationKind> {
   }
 
   /**
-   * Records the outcome and releases the claim. `blocked` keeps an update's target
-   * closed to further updates until recovery; publish operations block by status.
+   * Records the outcome and releases the claim. An update whose status is not
+   * closed keeps its target blocked until recovery closes it.
    */
-  finish(operation: OperationOfKind<K>, { blocked = false } = {}): OperationOfKind<K> {
-    if (!this.storage.saveClaimed(operation, this.owner, { blocked })) throw busy();
+  finish(operation: OperationOfKind<K>): OperationOfKind<K> {
+    if (!this.storage.saveClaimed(operation, this.owner, true)) throw busy();
     return operation;
   }
 

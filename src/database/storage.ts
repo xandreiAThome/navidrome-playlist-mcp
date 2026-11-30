@@ -15,7 +15,11 @@ import { expansionResultSchema } from '../discovery/records/results.ts';
 import type { ExpansionResult } from '../discovery/records/results.ts';
 import { draftSchema } from '../playlists/records/drafts.ts';
 import type { Draft } from '../playlists/records/drafts.ts';
-import { operationSchema, updateOperationSchema } from '../playlists/records/operations.ts';
+import {
+  closedUpdateStatuses,
+  operationSchema,
+  updateOperationSchema,
+} from '../playlists/records/operations.ts';
 import type { Operation, UpdateOperation } from '../playlists/records/operations.ts';
 import { Problem } from '../problem.ts';
 import { releaseMinor } from '../discovery/adapters/audiomuse-release.ts';
@@ -460,12 +464,15 @@ export class Storage {
 
   /**
    * Stores `owner`'s progress, keeping the claim or releasing it. A released
-   * update operation stays `blocked` for its target until recovery closes it.
+   * update operation keeps its target blocked unless its status is closed.
    */
-  saveClaimed(operation: JournalOperation, owner: string, release?: { blocked: boolean }): boolean {
+  saveClaimed(operation: JournalOperation, owner: string, release = false): boolean {
     const table = journalTable(isUpdate(operation) ? 'update' : 'publish');
     const claim = release ? { owner: null, leaseUntil: 0 } : {};
-    const blocked = isUpdate(operation) && release ? { blocked: release.blocked } : {};
+    const blocked =
+      isUpdate(operation) && release
+        ? { blocked: !closedUpdateStatuses.includes(operation.status) }
+        : {};
     return (
       this.db
         .update(table)
