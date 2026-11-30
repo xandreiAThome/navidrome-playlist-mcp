@@ -582,7 +582,9 @@ test('a non-creation assertion whose revalidation outlasts the worker lease stil
   t.onTestFinished(() => remote.close());
   const service = createApp(remote.config);
   t.onTestFinished(() => service.close());
-  t.onTestFinished(() => vi.restoreAllMocks());
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   const draft = await ready(service);
   remote.controls.dropCreateResponse = true;
   const operation = await ok<Operation>(service, 'publish_playlist', {

@@ -612,7 +612,9 @@ test('a retry refused for a library change records no recovery decision', async 
 
 test('a stopped apply blocks recovery only for the lease of its remaining requests', async (t) => {
   const { remote, app, ref } = await editableUpdate(t);
-  t.onTestFinished(() => vi.restoreAllMocks());
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
   const recoverer = createApp(remote.config);
   t.onTestFinished(() => recoverer.close());
   // timeoutMs is 1000 in the fixture: three requests plus ten seconds of slack.
