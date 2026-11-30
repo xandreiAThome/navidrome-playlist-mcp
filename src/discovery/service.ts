@@ -267,10 +267,7 @@ export class Discovery {
     if (previous) return previous;
     const source = this.drafts.current('playlist', input.draftId, input.revision);
     if (source.entries.some((entry) => !entry.omit && !entry.track))
-      throw new Problem(
-        'unresolved_songs',
-        'Resolve or explicitly omit every supplied song before expansion.',
-      );
+      throw new Problem('unresolved_songs', 'Resolve or omit every song before expansion.');
     const originals = source.entries
       .filter((entry) => !entry.recommendation && entry.track && !entry.omit)
       .map((entry) => entry.track!);
@@ -359,7 +356,7 @@ export class Discovery {
     if (previous) return previous;
     const source = this.drafts.current('update', input.draftId, input.revision);
     if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
-      throw new Problem('unresolved_songs', 'Resolve or omit additions and reference-only songs.');
+      throw new Problem('unresolved_songs', 'Resolve or omit every song before expansion.');
     const references = [
       ...new Map(
         source.update.references
@@ -389,7 +386,10 @@ export class Discovery {
       cutoff,
     );
     if (signal.aborted)
-      throw new Problem('discovery_timeout', 'Discovery deadline exhausted; draft unchanged.');
+      throw new Problem(
+        'discovery_timeout',
+        'The overall discovery time budget was exhausted; the draft is unchanged.',
+      );
     return this.storage.saveExpansion(
       {
         name: source.name,
@@ -402,7 +402,11 @@ export class Discovery {
         entries: [
           ...base,
           ...result.recommendations.map(({ track, recommendation }) => ({
-            request: { title: track.title, artist: track.artist },
+            request: {
+              title: track.title,
+              artist: track.artist,
+              ...(track.album ? { album: track.album } : {}),
+            },
             track,
             recommendation,
           })),
