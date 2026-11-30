@@ -75,7 +75,8 @@ owner, with durable coordination across workers. Uncertainty must remain visible
 rather than becoming an automatic second write.
 
 A worker dispatches a remote request only while it holds a live claim on its
-operation, and a claim lapses within one request timeout after its worker stops.
+operation, and a claim lapses within one request timeout plus a fixed slack after
+its worker stops.
 
 Operation-specific contracts are recorded in
 [ADR 0002](adr/0002-journal-publication-and-stop-on-unknown-creation.md) and

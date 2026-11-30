@@ -28,7 +28,9 @@ authoritative in the glossary and ADRs linked there.
   validation.
 - Keep MCP transport code focused on registration and result mapping. Put
   workflow policy in the service/publication/discovery owners, HTTP mechanics in
-  adapters, and local transactions in storage. Assemble dependencies in the
+  adapters, and local transactions in storage. The one exception is
+  `playlists/journal.ts`, which composes its claim transactions from storage
+  operations through `Storage.transaction`. Assemble dependencies in the
   composition root; matching logic remains independent of I/O.
 - Use the glossary's distinction between requested songs, candidate matches,
   selected tracks, and recommended tracks. Represent ordered requested-song
