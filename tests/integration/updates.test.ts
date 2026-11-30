@@ -617,8 +617,9 @@ test('a stopped apply blocks recovery only for the lease of its remaining reques
   });
   const recoverer = createApp(remote.config);
   t.onTestFinished(() => recoverer.close());
-  // timeoutMs is 1000 in the fixture: three requests plus ten seconds of slack.
-  const leaseMs = 1000 * 3 + 10_000;
+  // timeoutMs is 1000 in the fixture: the append's own request plus ten seconds of
+  // slack, renewed just before the append was sent.
+  const leaseMs = 1000 + 10_000;
   const started = Date.now();
   const decision = {
     recoveryKey: 'after-stop',
@@ -645,6 +646,107 @@ test('a stopped apply blocks recovery only for the lease of its remaining reques
   await app.execute('apply_playlist_update', { ...ref, operationKey: 'stopped' });
   expect(early).toBe('operation_busy');
   expect(late).toBe('ok');
+});
+
+test('an apply that lost its claim before appending stops without sending the append', async (t) => {
+  const { remote, app, ref } = await editableUpdate(t);
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const recoverer = createApp(remote.config);
+  t.onTestFinished(() => recoverer.close());
+  let recovered: string | undefined;
+  remote.controls.onRequest = async (endpoint) => {
+    // The apply's target read, after its claim and before its append.
+    if (endpoint !== 'getPlaylist') return;
+    remote.controls.onRequest = undefined;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    const operationId = (
+      await ok(recoverer, 'apply_playlist_update', { ...ref, operationKey: 'stalled' })
+    ).id;
+    recovered = (
+      await recoverer.execute('reconcile_playlist_update', {
+        operationId,
+        recoveryKey: 'take-over',
+        expectedRecoveryVersion: 0,
+        action: 'accept_current',
+        cannotStillExecute: true,
+        reason: 'The stalled worker cannot still append.',
+      })
+    ).status;
+  };
+  const stalled = await app.execute('apply_playlist_update', { ...ref, operationKey: 'stalled' });
+  expect(recovered).toBe('ok');
+  expect(stalled.status).toBe('operation_busy');
+  expect(remote.controls.appendRequests).toBe(0);
+});
+
+test('an apply whose lease lapses mid-append stays an unknown outcome for recovery', async (t) => {
+  const { remote, app, ref } = await editableUpdate(t);
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const observer = createApp(remote.config);
+  t.onTestFinished(() => observer.close());
+  let operationId = '';
+  let observed: unknown;
+  remote.controls.onAppend = async () => {
+    remote.controls.onAppend = undefined;
+    operationId = (await ok(observer, 'apply_playlist_update', { ...ref, operationKey: 'lapsed' }))
+      .id;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    observed = (await ok(observer, 'get_update_operation', { operationId })).operation;
+  };
+  const lapsed = await app.execute('apply_playlist_update', { ...ref, operationKey: 'lapsed' });
+  expect(observed).toMatchObject({ status: 'unknown_outcome', recoveryVersion: 0 });
+  expect(lapsed.status).toBe('operation_busy');
+  expect(remote.controls.appendRequests).toBe(1);
+  expect(
+    await ok(observer, 'reconcile_playlist_update', {
+      operationId,
+      recoveryKey: 'after-lapse',
+      expectedRecoveryVersion: 0,
+      action: 'accept_intended',
+      cannotStillExecute: true,
+      reason: 'The lapsed append completed.',
+    }),
+  ).toMatchObject({ status: 'succeeded' });
+});
+
+test('an apply renews its claim at every request, outlasting the old 55 second lease', async (t) => {
+  const timeoutMs = 15_000;
+  const { remote, app, ref } = await editableUpdate(t, { timeoutMs });
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const recoverer = createApp({ ...remote.config, timeoutMs });
+  t.onTestFinished(() => recoverer.close());
+  let now = Date.now();
+  const attempts: string[] = [];
+  remote.controls.onRequest = async (endpoint) => {
+    // Skip addition revalidation, which runs before the claim.
+    if (endpoint === 'getSong') return;
+    // Each request takes 20 seconds, inside one timeout plus slack: 60 seconds in all.
+    now += 20_000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const operationId = (
+      await ok(recoverer, 'apply_playlist_update', { ...ref, operationKey: 'slow' })
+    ).id;
+    const attempt = await recoverer.execute('reconcile_playlist_update', {
+      operationId,
+      recoveryKey: `take-over-${attempts.length}`,
+      expectedRecoveryVersion: 0,
+      action: 'accept_current',
+      cannotStillExecute: true,
+      reason: 'Assumed the worker had stopped.',
+    });
+    attempts.push(attempt.status);
+  };
+  const applied = await ok(app, 'apply_playlist_update', { ...ref, operationKey: 'slow' });
+  remote.controls.onRequest = undefined;
+  expect(attempts).toEqual(['operation_busy', 'operation_busy', 'operation_busy']);
+  expect(applied).toMatchObject({ status: 'succeeded' });
+  expect(remote.controls.appendRequests).toBe(1);
 });
 
 test('missing or unresolved inputs, unavailable additions and explicit omissions stop unsafe writes', async (t) => {

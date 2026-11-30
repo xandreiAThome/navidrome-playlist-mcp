@@ -9,6 +9,8 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from './editing.ts';
+import { Journal, isOperationBusy } from './journal.ts';
+import type { Run } from './journal.ts';
 
 const ids = (target: RemotePlaylist) => target.tracks.map((t) => t.id);
 const same = (a: RemotePlaylist, b: RemotePlaylist) =>
@@ -73,13 +75,19 @@ function compare(operation: UpdateOperation, current: RemotePlaylist): UpdateCom
   };
 }
 
+const closed: UpdateOperation['status'][] = ['succeeded', 'reconciled', 'no_changes'];
+
 export class Updates {
+  private readonly journal: Journal<'update'>;
   constructor(
     private readonly storage: Storage,
     private readonly remote: Navidrome,
     private readonly drafts: Drafts,
     private readonly config: Config,
-  ) {}
+  ) {
+    // A lapsed worker may have appended: the operation keeps its unknown outcome.
+    this.journal = new Journal(storage, 'update', config.timeoutMs, (operation) => operation);
+  }
 
   get(id: string, revision?: number) {
     return this.drafts.read('update', id, revision);
@@ -200,11 +208,6 @@ export class Updates {
     return { draft, removedTrackIds };
   }
 
-  // A claim makes at most three requests: read the target, append, verify.
-  private leaseMs() {
-    return this.config.timeoutMs * 3 + 10_000;
-  }
-
   private async validate(source: UpdateDraft) {
     if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
       throw new Problem(
@@ -220,74 +223,84 @@ export class Updates {
   }
 
   async apply(input: ToolInput<'apply_playlist_update'>) {
-    this.storage.checkOperationKey(input.operationKey, input.draftId, input.revision);
-    const previous = this.storage.updateForDraft(input.draftId);
-    if (previous) {
-      if (previous.revision !== input.revision)
-        throw new Problem('stale_revision', 'Use the dispatched revision.');
-      this.storage.rememberOperationKey(input.operationKey, input.draftId, input.revision);
-      return previous;
-    }
-    const source = this.current(input.draftId, input.revision);
-    if (!source.previewed) throw new Problem('preview_required', 'Preview this revision.');
-    if (this.config.requireApproval && input.approval?.revision !== source.revision)
-      throw new Problem('approval_required', 'Assert approval of this exact revision.');
-    await this.validate(source);
-    const target = source.update.target;
-    const additions = source.entries.flatMap((e) => (e.track && !e.omit ? [e.track] : []));
-    const operation: UpdateOperation = {
-      kind: 'update',
-      id: randomUUID(),
-      draftId: source.id,
-      revision: source.revision,
-      operationKey: input.operationKey,
-      target,
-      intended: { ...target, tracks: [...target.tracks, ...additions] },
-      status: 'unknown_outcome',
-      recoveryVersion: 0,
-      recovery: [],
-    };
-    const claim = this.storage.claimUpdate(operation, this.leaseMs());
-    if (!claim.token) return claim.operation;
+    const begun = await this.journal.begin(
+      { key: input.operationKey, draftId: input.draftId, revision: input.revision },
+      {
+        prepare: async () => {
+          const source = this.drafts.current('update', input.draftId, input.revision, {
+            allowLocked: true,
+          });
+          if (!source.previewed) throw new Problem('preview_required', 'Preview this revision.');
+          if (this.config.requireApproval && input.approval?.revision !== source.revision)
+            throw new Problem('approval_required', 'Assert approval of this exact revision.');
+          await this.validate(source);
+        },
+        create: () => {
+          const source = this.current(input.draftId, input.revision);
+          if (!source.previewed) throw new Problem('preview_required', 'Preview the update.');
+          const target = source.update.target;
+          if (this.storage.targetBlocked(target.id))
+            throw new Problem('operation_busy', 'Reconcile the active operation for this target.');
+          const additions = source.entries.flatMap((e) => (e.track && !e.omit ? [e.track] : []));
+          return {
+            kind: 'update',
+            id: randomUUID(),
+            draftId: source.id,
+            revision: source.revision,
+            operationKey: input.operationKey,
+            target,
+            intended: { ...target, tracks: [...target.tracks, ...additions] },
+            status: 'unknown_outcome',
+            recoveryVersion: 0,
+            recovery: [],
+          };
+        },
+      },
+    );
+    if ('recorded' in begun) return begun.recorded;
+    const { run, operation } = begun;
     // Intent is durable and the target is blocked before any possible dispatch.
     try {
-      const current = await this.target(target.id);
-      if (!same(target, current)) {
+      const current = await run.remote(() => this.target(operation.target.id));
+      if (!same(operation.target, current)) {
         throw new Problem('target_changed', 'Target changed; refresh and preview this update.');
       }
     } catch (error) {
-      this.storage.cancelUndispatchedUpdate(operation.id, claim.token);
+      if (!isOperationBusy(error)) run.cancel(operation.draftId);
       throw error;
     }
-    if (!additions.length)
-      return this.storage.finishUpdate({ ...operation, status: 'no_changes' }, claim.token, true);
-    return this.dispatch(operation, claim.token);
+    if (operation.intended.tracks.length === operation.target.tracks.length)
+      return run.finish({ ...operation, status: 'no_changes' });
+    return this.dispatch(operation, run);
   }
 
-  private async dispatch(operation: UpdateOperation, token: string) {
+  private async dispatch(operation: UpdateOperation, run: Run<'update'>) {
     try {
-      await this.remote.appendPlaylist(
-        operation.target.id,
-        operation.intended.tracks.slice(operation.target.tracks.length).map((t) => t.id),
+      await run.remote(() =>
+        this.remote.appendPlaylist(
+          operation.target.id,
+          operation.intended.tracks.slice(operation.target.tracks.length).map((t) => t.id),
+        ),
       );
-      const current = await this.target(operation.target.id);
-      return this.storage.finishUpdate(
+      const current = await run.remote(() => this.target(operation.target.id));
+      const succeeded = same(current, operation.intended);
+      return run.finish(
         {
           ...operation,
           current,
           comparison: compare(operation, current),
-          status: same(current, operation.intended) ? 'succeeded' : 'verification_failed',
+          status: succeeded ? 'succeeded' : 'verification_failed',
         },
-        token,
-        same(current, operation.intended),
+        { blocked: !succeeded },
       );
-    } catch {
-      return this.storage.finishUpdate({ ...operation, status: 'unknown_outcome' }, token, false);
+    } catch (error) {
+      if (isOperationBusy(error)) throw error;
+      return run.finish({ ...operation, status: 'unknown_outcome' }, { blocked: true });
     }
   }
 
   async inspect(id: string) {
-    const operation = this.storage.getUpdateOperation(id);
+    const operation = this.journal.read(id);
     const current = await this.remote.getPlaylist(operation.target.id);
     return {
       operation,
@@ -300,25 +313,26 @@ export class Updates {
 
   async reconcile(input: ToolInput<'reconcile_playlist_update'>) {
     const fingerprint = JSON.stringify(input);
-    const previous = this.storage.getUpdateOperation(input.operationId);
+    const previous = this.journal.read(input.operationId);
     const receipt = previous.recovery.find((r) => r.key === input.recoveryKey);
     if (receipt) {
       if (receipt.fingerprint !== fingerprint)
         throw new Problem('recovery_key_conflict', 'Recovery key was used for another decision.');
       return previous;
     }
-    if (['succeeded', 'reconciled', 'no_changes'].includes(previous.status))
+    if (closed.includes(previous.status))
       throw new Problem('invalid_recovery', 'This operation is closed.');
-    // Validate before claiming: the lease covers only the requests that follow.
+    // Validate before claiming: a library change records no recovery decision.
     if (input.action === 'retry')
       await this.validate(this.get(previous.draftId, previous.revision));
-    const { operation, token } = this.storage.claimUpdateRecovery(
-      previous.id,
-      input.expectedRecoveryVersion,
-      this.leaseMs(),
-    );
+    const { run, operation } = this.journal.recover(previous.id, (operation) => {
+      if (closed.includes(operation.status))
+        throw new Problem('invalid_recovery', 'This operation is closed.');
+      if (operation.recoveryVersion !== input.expectedRecoveryVersion)
+        throw new Problem('stale_recovery', 'Reload recovery state.');
+    });
     try {
-      const current = await this.target(operation.target.id);
+      const current = await run.remote(() => this.target(operation.target.id));
       if (input.action === 'accept_intended' && !same(current, operation.intended))
         throw new Problem('adoption_mismatch', 'Current state differs from the intended result.');
       if (input.action === 'retry') {
@@ -346,12 +360,11 @@ export class Updates {
       };
       if (input.action === 'retry') {
         // Persist the retry assertion before its request can be dispatched.
-        this.storage.checkpointUpdate(decided, token);
-        return this.dispatch(decided, token);
+        return this.dispatch(run.checkpoint(decided), run);
       }
-      return this.storage.finishUpdate(decided, token, true);
+      return run.finish(decided);
     } catch (error) {
-      this.storage.finishUpdate(operation, token, false);
+      if (!isOperationBusy(error)) run.finish(operation, { blocked: true });
       throw error;
     }
   }

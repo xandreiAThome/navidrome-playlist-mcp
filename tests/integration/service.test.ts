@@ -615,6 +615,35 @@ test('a non-creation assertion whose revalidation outlasts the worker lease stil
   assert.equal(remote.controls.creationRequests, 2);
 });
 
+test('a publication whose lease lapses during creation becomes an unknown outcome, never a second creation', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const observer = createApp(remote.config);
+  t.onTestFinished(() => observer.close());
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const draft = await ready(service);
+  const request = { draftId: draft.id, revision: 1, operationKey: 'lapsed' };
+  let observed: Operation | undefined;
+  remote.controls.onRequest = async (endpoint) => {
+    if (endpoint !== 'createPlaylist') return;
+    remote.controls.onRequest = undefined;
+    const operationId = (await ok<Operation>(observer, 'publish_playlist', request)).id;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    observed = await ok<Operation>(observer, 'get_operation', { operationId });
+  };
+  const lapsed = await service.execute('publish_playlist', request);
+  assert.equal(observed?.status, 'unknown_outcome');
+  assert.deepEqual(observed?.details, { reason: 'worker_lease_expired' });
+  assert.equal(lapsed.status, 'operation_busy');
+  const recorded = await ok<Operation>(observer, 'publish_playlist', request);
+  assert.equal(recorded.status, 'unknown_outcome');
+  assert.equal(remote.controls.creationRequests, 1);
+});
+
 test('copying a locked draft intentionally creates another private playlist with the same name', async (t) => {
   const remote = await navidromeFixture();
   t.onTestFinished(() => remote.close());
