@@ -80,8 +80,12 @@ A draft that can no longer be edited because its creation request may have reach
 A recorded attempt to publish a specific draft revision, including its outcome and the resulting playlist identity when known.
 _Avoid_: Playlist draft, playlist
 
+**Update operation**:
+A recorded attempt to apply a specific update draft revision to its target playlist, including the original, intended, and observed playlist states.
+_Avoid_: Publish operation
+
 **Unknown outcome**:
-A publish outcome where the service cannot establish whether playlist creation succeeded. It requires reconciliation before another creation attempt.
+An outcome of a publish or update operation where the service cannot establish whether the remote write took effect. It requires a recovery decision before another write to the same draft or target.
 _Avoid_: Failed creation
 
 **Verification failure**:
@@ -92,7 +96,7 @@ _Avoid_: Successful publication
 Whether a playlist is public or private in Navidrome. New drafts default to public and may explicitly select private.
 
 **Recovery decision**:
-An explicit assertion that an unknown creation outcome should be reconciled by adopting a specified, verified playlist or by authorizing another creation attempt because the previous attempt did not create one.
+An explicit assertion that resolves an operation's unknown or incomplete outcome. For publishing, it adopts a specified, verified playlist or authorizes another creation attempt because the previous attempt did not create one. For an update, it accepts the intended or current playlist state, or authorizes a retry.
 _Avoid_: Automatic retry
 
 ## Installation
