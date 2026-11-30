@@ -1,6 +1,6 @@
 # Deepen the AudioMuse adapter
 
-Status: ready-for-agent
+Status: done
 
 Architecture review item #3 (2026-11-30), fact-checked and narrowed in
 conversation the same day. Lands before item #4 (one playlist expansion routine).

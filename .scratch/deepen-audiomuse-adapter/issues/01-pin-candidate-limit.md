@@ -6,12 +6,12 @@ Spec: [Deepen the AudioMuse adapter](../spec.md), Testing Decisions ("One new te
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `find_similar_tracks` for one reference track reports `candidateLimitReached: true` when the fake AudioMuse server has at least a full page (200) of rows for it.
-- [ ] `find_similar_tracks` reports `candidateLimitReached: false` when the fake server has fewer rows than the limit.
-- [ ] `discover_tracks` reports `candidateLimitReached: true` with at least 200 rows for the description and `false` with fewer.
-- [ ] The tests pass on the current code, without changing production code or the fake AudioMuse server's behaviour (only its configured rows).
-- [ ] The relevant integration suites and `pnpm check` pass, per `docs/coding-standards.md`.
+- [x] `find_similar_tracks` for one reference track reports `candidateLimitReached: true` when the fake AudioMuse server has at least a full page (200) of rows for it.
+- [x] `find_similar_tracks` reports `candidateLimitReached: false` when the fake server has fewer rows than the limit.
+- [x] `discover_tracks` reports `candidateLimitReached: true` with at least 200 rows for the description and `false` with fewer.
+- [x] The tests pass on the current code, without changing production code or the fake AudioMuse server's behaviour (only its configured rows).
+- [x] The relevant integration suites and `pnpm check` pass, per `docs/coding-standards.md`.
 
 ## Comments
