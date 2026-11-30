@@ -4,7 +4,7 @@ import {
   calibrationVerdictSchema,
 } from '../discovery/records/calibration.ts';
 import { requestedSongSchema, text } from '../library.ts';
-import { entryInputSchema } from '../playlists/records/drafts.ts';
+import { draftEntryLimit, entryInputSchema } from '../playlists/records/drafts.ts';
 
 // The public tool input contract: one strict schema per tool.
 
@@ -14,7 +14,7 @@ export const saveDraftSchema = z
     expectedRevision: z.number().int().positive().optional(),
     name: text,
     visibility: z.enum(['public', 'private']).default('public'),
-    entries: z.array(entryInputSchema).max(500),
+    entries: z.array(entryInputSchema).max(draftEntryLimit),
   })
   .strict()
   .refine(
@@ -85,7 +85,7 @@ export const saveUpdateSchema = z
     playlistId: text.optional(),
     draftId: text.optional(),
     expectedRevision: z.number().int().positive().optional(),
-    entries: z.array(entryInputSchema).max(500),
+    entries: z.array(entryInputSchema).max(draftEntryLimit),
     references: z.array(entryInputSchema).max(500).default([]),
     retainedTrackIds: z.array(text).max(500).optional(),
   })

@@ -3,6 +3,9 @@ import { requestedSongSchema, resolutionSchema, text, trackSchema } from '../../
 
 // Draft revisions, their entries, and playlist-update state.
 
+/** A draft holds at most this many entries; expansion adds no more than fit. */
+export const draftEntryLimit = 500;
+
 export const recommendationSchema = z.object({
   kind: z.enum(['description', 'similarity']),
   referenceTrackId: text.optional(),
