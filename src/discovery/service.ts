@@ -1,7 +1,5 @@
-import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import type { Storage } from '../database/storage.ts';
-import type { Config } from '../config.ts';
 import type {
   CalibrationBinding,
   CalibrationRating,
@@ -15,7 +13,7 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { ToolData } from '../tools/outputs.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from '../playlists/editing.ts';
-import type { AudioMuse } from './adapters/audiomuse.ts';
+import type { AudioMuse, RecommendationCandidate } from './adapters/audiomuse.ts';
 import {
   calibrationChanges,
   checkProposal,
@@ -23,14 +21,9 @@ import {
   proposeCutoff,
 } from './rules/calibration-cutoffs.ts';
 
-const rowSchema = z.object({
-  item_id: z.string().min(1).max(500),
-  title: z.string().min(1),
-  author: z.string().min(1),
-  similarity: z.number().finite().optional(),
-  distance: z.number().finite().nonnegative().optional(),
-});
-type Row = z.infer<typeof rowSchema>;
+/** Candidate budgets (docs/discovery.md): per reference track, and per expansion. */
+const perReferenceLimit = 200;
+const perExpansionLimit = 5000;
 const alternateWarning =
   'Alternate-recording filtering uses matching artist and normalized recording titles; uncertain identities remain for review. Similar titles alone do not establish identity.';
 const recordingTitle = (title: string) =>
@@ -57,45 +50,22 @@ const unratedProbe: Record<CalibrationScale, string> = {
 
 export class Discovery {
   constructor(
-    private readonly config: Config['audiomuse'],
     private readonly audiomuse: AudioMuse,
     private readonly navidrome: Navidrome,
     private readonly storage: Storage,
     private readonly drafts: Drafts,
-    private readonly navidromeUrl: string,
   ) {}
-
-  /** The AudioMuse configuration discovery needs. */
-  private configured() {
-    if (!this.config)
-      throw new Problem('audiomuse_unavailable', 'Configure AudioMuse to use discovery.');
-    return this.config;
-  }
-
-  /** Checks the supported release and selected server under one discovery deadline. */
-  private async connect() {
-    const signal = AbortSignal.timeout(this.configured().budgetMs);
-    const release = await this.audiomuse.supportedVersion(signal);
-    await this.audiomuse.verifyServer(signal);
-    return { signal, release };
-  }
-
-  /** What a calibration saved now would be bound to. */
-  private liveBinding(release: string): CalibrationBinding {
-    const { url, server } = this.configured();
-    return { audiomuseUrl: url, server, navidromeUrl: this.navidromeUrl, release };
-  }
 
   /**
    * Checks the deployment and returns the scale's quality cutoff, or reports
    * `calibration_required` when the scale is missing or stale.
    */
   private async start(scale: CalibrationScale) {
-    this.configured();
+    this.audiomuse.deployment();
     // A missing calibration is reported before any AudioMuse request.
     if (!this.storage.currentCalibration(scale)) throw missingCalibration(scale);
-    const { signal, release } = await this.connect();
-    const status = this.calibrationStatus(scale, release);
+    const { signal, release, deployment } = await this.audiomuse.connect();
+    const status = this.calibrationStatus(scale, { ...deployment, release });
     if (status.state === 'stale')
       throw new Problem(
         'calibration_required',
@@ -106,10 +76,11 @@ export class Discovery {
     return { signal, cutoff: status.cutoff };
   }
 
-  private calibrationStatus(scale: CalibrationScale, release: string): CalibrationStatus {
+  /** The scale's calibration against `live`, what a calibration saved now would be bound to. */
+  private calibrationStatus(scale: CalibrationScale, live: CalibrationBinding): CalibrationStatus {
     const calibration = this.storage.currentCalibration(scale);
     if (!calibration) return { state: 'missing' };
-    const changes = calibrationChanges(calibration, this.liveBinding(release));
+    const changes = calibrationChanges(calibration, live);
     return changes.length
       ? { state: 'stale', cutoff: calibration.cutoff, changes }
       : { state: 'calibrated', cutoff: calibration.cutoff };
@@ -118,11 +89,12 @@ export class Discovery {
   /** The deployment's connection and each scale's calibration status. */
   async status(): Promise<ToolData['check_audiomuse_connection']> {
     const connection = await this.audiomuse.checkConnection();
+    const live = { ...this.audiomuse.deployment(), release: connection.version };
     return {
       ...connection,
       calibration: {
-        similarity: this.calibrationStatus('similarity', connection.version),
-        description: this.calibrationStatus('description', connection.version),
+        similarity: this.calibrationStatus('similarity', live),
+        description: this.calibrationStatus('description', live),
       },
     };
   }
@@ -173,11 +145,11 @@ export class Discovery {
         'invalid_input',
         'A similarity cutoff is a distance and cannot be negative.',
       );
-    const { release } = await this.connect();
+    const { release, deployment } = await this.audiomuse.connect();
     const saved = this.storage.saveCalibration({
       scale,
       cutoff,
-      binding: this.liveBinding(release),
+      binding: { ...deployment, release },
       // The proposal is checked against the ratings inside the save's transaction.
       ...(note
         ? { note }
@@ -194,20 +166,20 @@ export class Discovery {
   }
 
   private async validate(
-    row: Row,
+    candidate: RecommendationCandidate,
     signal: AbortSignal,
     kind: 'description' | 'similarity',
     referenceTrackId?: string,
   ): Promise<RecommendedTrack> {
-    const track = await this.navidrome.getSong(row.item_id, signal);
+    const track = await this.navidrome.getSong(candidate.trackId, signal);
     if (
-      normalize(track.title) !== normalize(row.title) ||
-      normalize(track.artist) !== normalize(row.author)
+      normalize(track.title) !== normalize(candidate.title) ||
+      normalize(track.artist) !== normalize(candidate.artist)
     ) {
       throw new Problem(
         'library_changed',
         'AudioMuse results do not match the configured Navidrome library; check media-server selection and refresh analysis.',
-        { trackId: row.item_id },
+        { trackId: candidate.trackId },
       );
     }
     if (signal.aborted)
@@ -220,55 +192,11 @@ export class Discovery {
       recommendation: {
         kind,
         referenceTrackId,
-        score: (kind === 'description' ? row.similarity : row.distance)!,
+        score: candidate.score,
         retained: false,
         uncertainAlternate: false,
       },
     };
-  }
-
-  private async neighbors(track: Track, limit: number, signal: AbortSignal): Promise<Row[]> {
-    try {
-      const availability = z.object({ max_distance: z.number().finite().nonnegative() }).safeParse(
-        await this.audiomuse.request('/api/max_distance', signal, undefined, {
-          item_id: track.id,
-        }),
-      );
-      if (!availability.success) throw new Error('Invalid availability evidence');
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw new Problem(
-        'analysis_unavailable',
-        'Cannot establish usable analysis for this reference track; check the index or explicitly change the reference set.',
-        { trackId: track.id, availability: 'unknown' },
-      );
-    }
-    let body: unknown;
-    try {
-      body = await this.audiomuse.request('/api/similar_tracks', signal, undefined, {
-        item_id: track.id,
-        n: String(limit),
-        eliminate_duplicates: 'false',
-        radius_similarity: 'false',
-        mood_similarity: 'false',
-      });
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw new Problem(
-        'analysis_unavailable',
-        'Similarity search failed for this reference track; no matches and missing analysis cannot be distinguished safely.',
-        { trackId: track.id, availability: 'unknown' },
-      );
-    }
-    const parsed = z
-      .array(rowSchema.extend({ distance: z.number().finite().nonnegative() }))
-      .max(limit)
-      .safeParse(body);
-    if (!parsed.success)
-      throw new Problem('audiomuse_error', 'AudioMuse returned invalid similarity results.', {
-        trackId: track.id,
-      });
-    return parsed.data.sort((a, b) => a.distance - b.distance);
   }
 
   private async recommend(
@@ -280,31 +208,40 @@ export class Discovery {
     signal: AbortSignal,
     maxDistance: number,
   ): Promise<DiscoveryResult> {
-    const limit = Math.min(200, Math.floor(5000 / references.length));
-    const queues: Row[][] = [];
+    const limit = Math.min(perReferenceLimit, Math.floor(perExpansionLimit / references.length));
+    const queues: RecommendationCandidate[][] = [];
     // Sequential requests deliberately bound concurrency; all work shares one deadline.
-    for (const reference of references) queues.push(await this.neighbors(reference, limit, signal));
-    const candidateLimitReached = queues.some((rows) => rows.length === limit);
+    for (const reference of references)
+      queues.push(await this.audiomuse.similarTo(reference.id, limit, signal));
+    const candidateLimitReached = queues.some((candidates) => candidates.length === limit);
     const recommendations: RecommendedTrack[] = [];
     const seen = new Set(excluded);
     while (recommendations.length < count) {
       let added = false;
       for (const [index, queue] of queues.entries()) {
         while (queue.length) {
-          const row = queue.shift()!;
-          if (seen.has(row.item_id) || !meetsCutoff('similarity', row.distance!, maxDistance))
+          const candidate = queue.shift()!;
+          if (
+            seen.has(candidate.trackId) ||
+            !meetsCutoff('similarity', candidate.score, maxDistance)
+          )
             continue;
-          const base = recordingTitle(row.title);
+          const base = recordingTitle(candidate.title);
           const sameTitle = originals.filter((original) => recordingTitle(original.title) === base);
           if (
             !allowAlternates &&
-            sameTitle.some((original) => normalize(original.artist) === normalize(row.author))
+            sameTitle.some((original) => normalize(original.artist) === normalize(candidate.artist))
           )
             continue;
-          const selected = await this.validate(row, signal, 'similarity', references[index]!.id);
+          const selected = await this.validate(
+            candidate,
+            signal,
+            'similarity',
+            references[index]!.id,
+          );
           selected.recommendation.uncertainAlternate = sameTitle.length > 0;
           recommendations.push(selected);
-          seen.add(row.item_id);
+          seen.add(candidate.trackId);
           added = true;
           break;
         }
@@ -502,42 +439,23 @@ export class Discovery {
 
   async describe(description: string, count: number): Promise<DiscoveryResult> {
     const { signal, cutoff } = await this.start('description');
-    const results = await this.search(description, signal);
+    const candidates = await this.audiomuse.describedBy(description, perReferenceLimit, signal);
     const recommendations: RecommendedTrack[] = [];
     const seen = new Set<string>();
-    for (const row of results) {
-      if (!meetsCutoff('description', row.similarity, cutoff) || seen.has(row.item_id)) continue;
-      recommendations.push(await this.validate(row, signal, 'description'));
-      seen.add(row.item_id);
+    for (const candidate of candidates) {
+      if (!meetsCutoff('description', candidate.score, cutoff) || seen.has(candidate.trackId))
+        continue;
+      recommendations.push(await this.validate(candidate, signal, 'description'));
+      seen.add(candidate.trackId);
       if (recommendations.length === count) break;
     }
     return {
       recommendations,
       target: count,
       shortfall: count - recommendations.length,
-      candidateLimitReached: results.length === 200,
+      candidateLimitReached: candidates.length === perReferenceLimit,
       warnings: [],
     };
-  }
-
-  /** Description-search rows for a listening description, most similar first. */
-  private async search(
-    description: string,
-    signal: AbortSignal,
-  ): Promise<(Row & { similarity: number })[]> {
-    const body = await this.audiomuse.request('/api/clap/search', signal, {
-      query: description,
-      limit: 200,
-    });
-    const parsed = z
-      .object({ results: z.array(rowSchema.extend({ similarity: z.number().finite() })).max(200) })
-      .safeParse(body);
-    if (!parsed.success)
-      throw new Problem(
-        'audiomuse_error',
-        'AudioMuse returned invalid description-search results.',
-      );
-    return parsed.data.results.sort((a, b) => b.similarity - a.similarity);
   }
 
   /**
@@ -548,24 +466,25 @@ export class Discovery {
     input: ToolInput<'collect_calibration_candidates'>,
   ): Promise<ToolData['collect_calibration_candidates']> {
     const { scale, probe, offset, count } = input;
-    const { signal } = await this.connect();
-    const end = Math.min(200, offset + count);
-    let rows: Row[];
+    const { signal } = await this.audiomuse.connect();
+    const end = Math.min(perReferenceLimit, offset + count);
+    let found: RecommendationCandidate[];
     if (scale === 'similarity') {
       const track = await this.navidrome.getSong(probe, signal);
-      // Two extra rows allow for AudioMuse returning the probe itself and show
-      // whether the list continues past this page.
-      rows = (await this.neighbors(track, Math.min(200, end + 2), signal)).filter(
-        (row) => row.item_id !== probe,
-      );
-    } else rows = await this.search(probe, signal);
-    // Keep each candidate's first (closest) row.
-    const unique = new Map<string, Row>();
-    for (const row of rows) if (!unique.has(row.item_id)) unique.set(row.item_id, row);
-    rows = [...unique.values()];
+      // Two extra candidates allow for AudioMuse returning the probe itself and
+      // show whether the list continues past this page.
+      found = (
+        await this.audiomuse.similarTo(track.id, Math.min(perReferenceLimit, end + 2), signal)
+      ).filter((candidate) => candidate.trackId !== probe);
+    } else found = await this.audiomuse.describedBy(probe, perReferenceLimit, signal);
+    // Keep each track's first (best) recommendation candidate.
+    const unique = new Map<string, RecommendationCandidate>();
+    for (const candidate of found)
+      if (!unique.has(candidate.trackId)) unique.set(candidate.trackId, candidate);
+    const distinct = [...unique.values()];
     const candidates = [];
-    for (const row of rows.slice(offset, end)) {
-      const { track, recommendation } = await this.validate(row, signal, scale);
+    for (const candidate of distinct.slice(offset, end)) {
+      const { track, recommendation } = await this.validate(candidate, signal, scale);
       candidates.push({ track, score: recommendation.score });
     }
     return {
@@ -573,7 +492,7 @@ export class Discovery {
       probe,
       offset,
       candidates,
-      ...(rows.length > end && end < 200 ? { nextOffset: end } : {}),
+      ...(distinct.length > end && end < perReferenceLimit ? { nextOffset: end } : {}),
     };
   }
 }

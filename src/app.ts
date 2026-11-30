@@ -19,7 +19,7 @@ export function createApp(config: Config): PlaylistService {
       navidrome,
       drafts,
       new Publication(storage, navidrome, drafts, config),
-      new Discovery(config.audiomuse, audiomuse, navidrome, storage, drafts, config.url),
+      new Discovery(audiomuse, navidrome, storage, drafts),
       new Updates(storage, navidrome, drafts, config),
     );
   } catch (error) {

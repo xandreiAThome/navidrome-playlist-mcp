@@ -76,7 +76,7 @@ src/playlists/
 src/discovery/
   service.ts             recommendations, expansion, and calibration
   adapters/
-    audiomuse.ts         AudioMuse HTTP client
+    audiomuse.ts         AudioMuse deployment checks and recommendation queries
     audiomuse-release.ts supported AudioMuse releases
   records/
     calibration.ts       saved calibrations, bindings, ratings
