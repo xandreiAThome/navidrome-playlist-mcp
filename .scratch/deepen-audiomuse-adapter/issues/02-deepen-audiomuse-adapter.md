@@ -23,3 +23,5 @@ Spec: [Deepen the AudioMuse adapter](../spec.md), all Implementation Decisions.
 - [x] The spec's `Status:` line is set to `done` in the same change.
 
 ## Comments
+
+- 2026-11-30, code review: the "deployment accessor" became `requireConfigured()`, a synchronous guard that throws `audiomuse_unavailable`, and `connect()` now returns the full calibration binding (deployment identity plus release), so the binding is built in one place. Every caller that needed the identity also needed the release. `checkConnection()` delegates to `connect()` (same budget, checks, and order) and also returns the binding, which `status` uses and strips from the tool output. Error precedence and staleness fields are unchanged.
