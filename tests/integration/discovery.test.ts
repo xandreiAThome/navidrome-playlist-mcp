@@ -67,6 +67,11 @@ async function calibrate(service: ReturnType<typeof createApp>) {
     });
 }
 
+/** The code and message of a tool result, for comparing problems across tools. */
+function problem({ status, message }: { status: string; message?: string }) {
+  return { status, message };
+}
+
 async function ok<T>(
   service: ReturnType<typeof createApp>,
   name: string,
@@ -1206,6 +1211,126 @@ test('update discovery failures and concurrent edits preserve the source and do 
     'invalid_input',
   );
   assert.equal(remote.controls.appendRequests, 0);
+});
+
+test('both expansion tools record recommended albums and report one message per error code', async (t) => {
+  const remote = await navidromeFixture();
+  const audio = await audioMuseFixture();
+  audio.controls.navidromeUrl = remote.config.url;
+  t.onTestFinished(async () => {
+    await remote.close();
+    await audio.close();
+  });
+  remote.playlists.push({ id: 'target', name: 'Existing', public: false, entry: [] });
+  audio.controls.rows = remote.songs.map((s) => ({
+    item_id: s.id,
+    title: s.title,
+    author: s.artist,
+    similarity: 0.9,
+    distance: 0.1,
+  }));
+  const config = {
+    ...remote.config,
+    audiomuse: {
+      url: audio.url,
+      token: 'secret-audiomuse-token',
+      server: 'navidrome',
+      budgetMs: 60000,
+    },
+  };
+  const app = createApp(config);
+  t.onTestFinished(() => app.close());
+  await calibrate(app);
+  const reference = {
+    request: { title: 'Hallelujah', artist: 'Jeff Buckley' },
+    trackId: 'studio',
+  };
+  const update = await ok<Draft>(app, 'save_playlist_update', {
+    playlistId: 'target',
+    entries: [],
+    references: [reference],
+  });
+  const expanded = await ok<{ draft: Draft }>(app, 'expand_playlist_update', {
+    draftId: update.id,
+    revision: 1,
+    mode: 'regenerate',
+    requestKey: 'album',
+  });
+  assert.deepEqual(
+    expanded.draft.entries.map((e) => e.request),
+    [{ title: 'Teardrop', artist: 'Massive Attack', album: 'Mezzanine' }],
+  );
+
+  const unknown = { request: { title: 'Unknown', artist: 'Nobody' } };
+  const unresolvedPlaylist = await ok<Draft>(app, 'save_playlist_draft', {
+    name: 'Unresolved',
+    entries: [unknown],
+  });
+  const unresolvedUpdate = await ok<Draft>(app, 'save_playlist_update', {
+    playlistId: 'target',
+    entries: [],
+    references: [unknown],
+  });
+  const unresolved = {
+    status: 'unresolved_songs',
+    message: 'Resolve or omit every song before expansion.',
+  };
+  assert.deepEqual(
+    problem(
+      await app.execute('expand_playlist_draft', {
+        draftId: unresolvedPlaylist.id,
+        revision: 1,
+        requestKey: 'unresolved-playlist',
+        mode: 'regenerate',
+      }),
+    ),
+    unresolved,
+  );
+  assert.deepEqual(
+    problem(
+      await app.execute('expand_playlist_update', {
+        draftId: unresolvedUpdate.id,
+        revision: 1,
+        requestKey: 'unresolved-update',
+        mode: 'regenerate',
+      }),
+    ),
+    unresolved,
+  );
+
+  const playlist = await ok<Draft>(app, 'save_playlist_draft', {
+    name: 'Timed',
+    entries: [reference],
+  });
+  audio.controls.onSimilarity = () => new Promise((r) => setTimeout(r, 100));
+  const timed = createApp({ ...config, audiomuse: { ...config.audiomuse, budgetMs: 20 } });
+  t.onTestFinished(() => timed.close());
+  const timeout = {
+    status: 'discovery_timeout',
+    message: 'The overall discovery time budget was exhausted; the draft is unchanged.',
+  };
+  assert.deepEqual(
+    problem(
+      await timed.execute('expand_playlist_draft', {
+        draftId: playlist.id,
+        revision: 1,
+        requestKey: 'timeout-playlist',
+        mode: 'regenerate',
+      }),
+    ),
+    timeout,
+  );
+  assert.deepEqual(
+    problem(
+      await timed.execute('expand_playlist_update', {
+        draftId: update.id,
+        revision: 2,
+        requestKey: 'timeout-update',
+        mode: 'regenerate',
+      }),
+    ),
+    timeout,
+  );
 });
 
 test('a deployment outside the supported minor release or with a malformed version is rejected before discovery', async (t) => {
