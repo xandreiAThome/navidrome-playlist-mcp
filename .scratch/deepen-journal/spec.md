@@ -1,6 +1,6 @@
 # Deepen the operation journal
 
-Status: open
+Status: done
 
 Architecture review item #2 (2026-11-30). Publish and update operations each
 assemble the journal from `Storage`'s low-level methods and pass a hand-sized

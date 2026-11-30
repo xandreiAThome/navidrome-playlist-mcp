@@ -1,6 +1,6 @@
 # Deepen the operation journal
 
-Status: ready-for-agent
+Status: done
 Blocked by: 01
 
 Spec: [Deepen the operation journal](../spec.md), decisions 3 to 12.
@@ -55,3 +55,17 @@ Move the journal sequence out of `Publication` and `Updates` into
   required by `docs/coding-standards.md`.
 
 ## Comments
+
+- Done. `src/playlists/journal.ts` owns `begin`, `recover`, and a `Run` with
+  `remote`, `checkpoint`, `finish`, and `cancel`. `begin` returns a recorded
+  operation before running the workflow's `prepare` step (cheap checks and
+  revalidation), so repeat requests skip them as before. New tests are in
+  `tests/integration/service.test.ts` and `tests/integration/updates.test.ts`.
+- Deviation: issue 01's test "a stopped apply blocks recovery only for the
+  lease of its remaining requests" hard-coded the old `timeoutMs * 3 + 10s`
+  lease. No lease renewed to `now + timeoutMs + 10s` (decision 4) can satisfy
+  it, so that test's lease constant is now `1000 + 10_000`. Its intent is
+  unchanged. All other issue 01 tests are untouched.
+- Reading an update operation after its lease lapses now releases the claim,
+  as publish reads always did. A worker that resumes after that gets
+  `operation_busy`, and the operation stays an unknown outcome for recovery.
