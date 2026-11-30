@@ -37,7 +37,9 @@ resulting order, repetition warnings, separate references, and discovery
 shortfalls. Existing playlist size does not consume the 500 addition slots.
 Explicit updates work without AudioMuse.
 
-A target conflict requires `refresh_playlist_update` and a new preview.
+A target conflict requires `refresh_playlist_update` and a new preview. Refresh
+removes only recommendations now exactly in the target, not alternate recordings
+of target tracks ([what a recommendation avoids](discovery.md#what-a-recommendation-avoids)).
 An uncertain append blocks every update to that target in this database.
 `get_update_operation` exposes original, intended, and observed states, classifies their relationship,
 and reports metadata, ordered-position, and occurrence-count differences. Reconciled

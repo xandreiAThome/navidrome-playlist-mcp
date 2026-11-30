@@ -16,9 +16,10 @@ confirmation is configured and no separate human confirmation required by defaul
 
 An update binds to a single playlist ID. Ambiguous names must be resolved before
 preparing changes; deletion or loss of access stops the update without creating
-a replacement. Recommendation additions exclude target track IDs, supplied
-reference IDs, and IDs already selected for addition, retaining the established
-alternate-recording filters. Recommendation counts refer to new recommendations;
+a replacement. Recommendation additions avoid the target's tracks, the supplied
+references, and the additions already kept, including their alternate recordings;
+[what a recommendation avoids](../discovery.md#what-a-recommendation-avoids) is the
+authoritative rule for both draft kinds. Recommendation counts refer to new recommendations;
 the default is one per distinct reference track, capped at 20. A quality-limited
 shortfall is reported rather than filled with unsuitable tracks.
 
