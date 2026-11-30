@@ -51,7 +51,8 @@ responsible for. Use the same names everywhere, matching the
 - `rules/`: pure logic with no I/O, such as matching or cutoff proposals.
 
 Workflow classes stay at the capability root (`service.ts`, `updates.ts`,
-`publication.ts`), so a capability's entry points are the first files listed.
+`publication.ts`, `editing.ts`), so a capability's entry points are the first
+files listed.
 A capability whose roles differ, such as `setup/`, uses names for its own
 roles instead, and documents them in the table below.
 
@@ -62,6 +63,7 @@ capability the same filename in different subfolders.
 
 ```text
 src/playlists/
+  editing.ts             edit and review playlist drafts
   publication.ts         publish a draft as a new playlist
   updates.ts             append to and reconcile an existing playlist
   records/

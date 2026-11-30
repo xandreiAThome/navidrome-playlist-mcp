@@ -10,11 +10,11 @@ import type {
 } from './records/calibration.ts';
 import type { DiscoveryResult, ExpansionResult, RecommendedTrack } from './records/results.ts';
 import type { Track } from '../library.ts';
-import type { Draft } from '../playlists/records/drafts.ts';
 import { Problem } from '../problem.ts';
 import type { ToolInput } from '../tools/inputs.ts';
 import type { ToolData } from '../tools/outputs.ts';
 import type { Navidrome } from '../navidrome/client.ts';
+import type { Drafts } from '../playlists/editing.ts';
 import type { AudioMuse } from './adapters/audiomuse.ts';
 import {
   calibrationChanges,
@@ -61,6 +61,7 @@ export class Discovery {
     private readonly audiomuse: AudioMuse,
     private readonly navidrome: Navidrome,
     private readonly storage: Storage,
+    private readonly drafts: Drafts,
     private readonly navidromeUrl: string,
   ) {}
 
@@ -320,64 +321,11 @@ export class Discovery {
     };
   }
 
-  configure(input: ToolInput<'configure_playlist_discovery'>): Draft {
-    const source = this.storage.getDraft(input.draftId);
-    if (source.revision !== input.revision)
-      throw new Problem('stale_revision', 'Reload the draft before configuring discovery.');
-    if (source.update) throw new Problem('invalid_input', 'Use the update tools.');
-    const retained = input.retainedTrackIds ? new Set(input.retainedTrackIds) : undefined;
-    if (
-      retained &&
-      [...retained].some(
-        (id) =>
-          !source.entries.some(
-            (entry) => entry.track?.id === id && entry.recommendation && !entry.omit,
-          ),
-      )
-    )
-      throw new Problem('invalid_input', 'Only selected recommendations can be retained.');
-    const entries = source.entries.map((entry) =>
-      entry.recommendation && retained
-        ? {
-            ...entry,
-            recommendation: { ...entry.recommendation, retained: retained.has(entry.track!.id) },
-          }
-        : entry,
-    );
-    const referenceTrackIds = input.referenceTrackIds
-      ? [...new Set(input.referenceTrackIds)]
-      : source.referenceTrackIds;
-    if (
-      referenceTrackIds?.some(
-        (id) =>
-          !entries.some(
-            (entry) =>
-              entry.track?.id === id &&
-              !entry.omit &&
-              (!entry.recommendation || entry.recommendation.retained),
-          ),
-      )
-    )
-      throw new Problem(
-        'invalid_input',
-        'References must be selected supplied tracks or retained recommendations.',
-      );
-    return this.storage.saveDraft(
-      { name: source.name, visibility: source.visibility, entries, referenceTrackIds },
-      source.id,
-      source.revision,
-    );
-  }
-
   async expand(input: ToolInput<'expand_playlist_draft'>): Promise<ExpansionResult> {
     const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const previous = this.storage.expansionReceipt(input.requestKey, fingerprint);
     if (previous) return previous;
-    const source = this.storage.getDraft(input.draftId);
-    if (source.update) throw new Problem('invalid_input', 'Use update expansion.');
-    if (source.revision !== input.revision)
-      throw new Problem('stale_revision', 'Reload the draft before expansion.');
-    if (source.locked) throw new Problem('draft_locked', 'Copy this draft before expanding it.');
+    const source = this.drafts.current('playlist', input.draftId, input.revision);
     if (source.entries.some((entry) => !entry.omit && !entry.track))
       throw new Problem(
         'unresolved_songs',
@@ -467,11 +415,7 @@ export class Discovery {
       .digest('hex');
     const previous = this.storage.expansionReceipt(input.requestKey, fingerprint);
     if (previous) return previous;
-    const source = this.storage.getDraft(input.draftId);
-    if (!source.update) throw new Problem('invalid_input', 'Choose an update draft.');
-    if (source.revision !== input.revision)
-      throw new Problem('stale_revision', 'Reload the update.');
-    if (source.locked) throw new Problem('draft_locked', 'This update is locked.');
+    const source = this.drafts.current('update', input.draftId, input.revision);
     if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
       throw new Problem('unresolved_songs', 'Resolve or omit additions and reference-only songs.');
     const references = [

@@ -6,6 +6,7 @@ import { Problem } from '../problem.ts';
 import type { ToolInput } from '../tools/inputs.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Navidrome } from '../navidrome/client.ts';
+import type { Drafts } from './editing.ts';
 
 function selectedTracks(draft: Draft) {
   return draft.entries.flatMap((entry) => (entry.track && !entry.omit ? [entry.track] : []));
@@ -24,21 +25,23 @@ function compareContents(draft: Draft, playlist: RemotePlaylist) {
 export class Publication {
   private readonly storage: Storage;
   private readonly navidrome: Navidrome;
+  private readonly drafts: Drafts;
   private readonly config: Config;
   private readonly leaseMs: number;
-  constructor(storage: Storage, navidrome: Navidrome, config: Config) {
+  constructor(storage: Storage, navidrome: Navidrome, drafts: Drafts, config: Config) {
     this.storage = storage;
     this.navidrome = navidrome;
+    this.drafts = drafts;
     this.config = config;
     this.leaseMs = config.timeoutMs * 3 + 10_000;
   }
 
   async publish(value: ToolInput<'publish_playlist'>): Promise<Operation> {
     this.storage.checkOperationKey(value.operationKey, value.draftId, value.revision);
-    const draft = this.storage.getDraft(value.draftId);
-    if (draft.update) throw new Problem('invalid_input', 'Use apply_playlist_update.');
-    if (draft.revision !== value.revision)
-      throw new Problem('stale_revision', 'Publish the current draft revision.');
+    // A locked draft returns its recorded operation below.
+    const draft = this.drafts.current('playlist', value.draftId, value.revision, {
+      allowLocked: true,
+    });
     const previous = this.storage.operationForDraft(draft.id);
     if (previous) {
       this.storage.rememberOperationKey(value.operationKey, draft.id, draft.revision);
@@ -210,7 +213,7 @@ export class Publication {
     );
     let operation = claim.operation;
     const token = claim.token;
-    const draft = this.storage.getDraft(operation.draftId, operation.revision);
+    const draft = this.drafts.read('playlist', operation.draftId, operation.revision);
     const recovery = [
       ...operation.recovery,
       {
