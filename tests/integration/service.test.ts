@@ -1,4 +1,4 @@
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { navidromeFixture } from '../support/navidrome.ts';
 import type { PlaylistService } from '../../src/tools/service.ts';
@@ -534,6 +534,83 @@ test('a non-creation assertion cannot retry tracks whose metadata changed after 
   });
   assert.equal(result.status, 'library_changed');
   assert.equal(remote.playlists.length, 0);
+});
+
+test('a non-creation assertion refused for a library change records no decision and keeps its key usable', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const draft = await ready(service);
+  remote.controls.dropCreateResponse = true;
+  const operation = await ok<Operation>(service, 'publish_playlist', {
+    draftId: draft.id,
+    revision: 1,
+    operationKey: 'lost',
+  });
+  remote.playlists.length = 0;
+  remote.controls.dropCreateResponse = false;
+  const decision = {
+    operationId: operation.id,
+    action: 'confirm_not_created',
+    reason: 'Confirmed absent.',
+    recoveryKey: 'after-library-change',
+    expectedRecoveryVersion: 0,
+  };
+  const title = remote.songs[2]!.title;
+  remote.songs[2]!.title = 'Changed recording';
+  const refused = await service.execute('reconcile_operation', decision);
+  assert.equal(refused.status, 'library_changed');
+  const unchanged = await ok<Operation & { recoveryVersion: number }>(service, 'get_operation', {
+    operationId: operation.id,
+  });
+  assert.equal(unchanged.recoveryVersion, 0);
+  assert.equal(unchanged.status, 'unknown_outcome');
+  remote.songs[2]!.title = title;
+  const recovered = await ok<Operation & { recoveryVersion: number }>(
+    service,
+    'reconcile_operation',
+    decision,
+  );
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(recovered.recoveryVersion, 1);
+  assert.equal(remote.playlists.length, 1);
+});
+
+test('a non-creation assertion whose revalidation outlasts the worker lease still creates the playlist', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  t.onTestFinished(() => vi.restoreAllMocks());
+  const draft = await ready(service);
+  remote.controls.dropCreateResponse = true;
+  const operation = await ok<Operation>(service, 'publish_playlist', {
+    draftId: draft.id,
+    revision: 1,
+    operationKey: 'lost',
+  });
+  remote.playlists.length = 0;
+  remote.controls.dropCreateResponse = false;
+  let observed: Operation | undefined;
+  remote.controls.onGetSong = async () => {
+    remote.controls.onGetSong = undefined;
+    // Far past any lease a recovery could have claimed before revalidating.
+    const later = Date.now() + 10 * 60_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    observed = await ok<Operation>(service, 'get_operation', { operationId: operation.id });
+  };
+  const recovered = await ok<Operation>(service, 'reconcile_operation', {
+    operationId: operation.id,
+    action: 'confirm_not_created',
+    reason: 'Operator confirmed no created playlist remains.',
+    recoveryKey: 'slow-revalidation',
+    expectedRecoveryVersion: 0,
+  });
+  assert.notDeepEqual(observed?.details, { reason: 'worker_lease_expired' });
+  assert.equal(recovered.status, 'succeeded');
+  assert.equal(remote.playlists.length, 1);
+  assert.equal(remote.controls.creationRequests, 2);
 });
 
 test('copying a locked draft intentionally creates another private playlist with the same name', async (t) => {

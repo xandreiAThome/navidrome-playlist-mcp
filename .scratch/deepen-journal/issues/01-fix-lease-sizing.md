@@ -1,6 +1,6 @@
 # Fix lease sizing in recovery and apply
 
-Status: ready-for-agent
+Status: done
 
 Spec: [Deepen the operation journal](../spec.md), decisions 1 and 2.
 
@@ -39,3 +39,11 @@ Fix both lease bugs without restructuring the journal.
   `docs/coding-standards.md`.
 
 ## Comments
+
+- Done. Publish `confirm_not_created` revalidates and update `retry` validates
+  before claiming; the `library_revalidation_failed` release is gone. Update
+  claims (apply and reconcile) use `timeoutMs * 3 + 10000`. Regression tests are
+  in `tests/integration/service.test.ts` and `tests/integration/updates.test.ts`.
+  The update-retry library-change test already passed before the change (the
+  old code released without recording a decision); it now guards the new order
+  of validation before the shorter claim.

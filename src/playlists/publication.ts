@@ -205,6 +205,9 @@ export class Publication {
         'invalid_recovery',
         'Resume a known playlist, or explicitly reconcile an unknown creation.',
       );
+    const draft = this.drafts.read('playlist', previous.draftId, previous.revision);
+    // Revalidate before claiming: the lease covers only the remote writes that follow.
+    if (value.action === 'confirm_not_created') await this.revalidate(draft);
     const claim = this.storage.claimRecovery(
       previous.id,
       previous.status,
@@ -213,7 +216,6 @@ export class Publication {
     );
     let operation = claim.operation;
     const token = claim.token;
-    const draft = this.drafts.read('playlist', operation.draftId, operation.revision);
     const recovery = [
       ...operation.recovery,
       {
@@ -255,17 +257,6 @@ export class Publication {
         this.leaseMs,
       );
       return this.finish(draft, adopted, token);
-    }
-    try {
-      await this.revalidate(draft);
-    } catch (error) {
-      this.storage.updateOperation(
-        { ...operation, details: { reason: 'library_revalidation_failed' } },
-        token,
-        this.leaseMs,
-        true,
-      );
-      throw error;
     }
     const pending = this.storage.updateOperation(
       { ...operation, status: 'creating', phase: 'create', recovery, details: undefined },

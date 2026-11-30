@@ -200,6 +200,11 @@ export class Updates {
     return { draft, removedTrackIds };
   }
 
+  // A claim makes at most three requests: read the target, append, verify.
+  private leaseMs() {
+    return this.config.timeoutMs * 3 + 10_000;
+  }
+
   private async validate(source: UpdateDraft) {
     if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
       throw new Problem(
@@ -242,7 +247,7 @@ export class Updates {
       recoveryVersion: 0,
       recovery: [],
     };
-    const claim = this.storage.claimUpdate(operation, this.config.timeoutMs * 505 + 10000);
+    const claim = this.storage.claimUpdate(operation, this.leaseMs());
     if (!claim.token) return claim.operation;
     // Intent is durable and the target is blocked before any possible dispatch.
     try {
@@ -304,14 +309,15 @@ export class Updates {
     }
     if (['succeeded', 'reconciled', 'no_changes'].includes(previous.status))
       throw new Problem('invalid_recovery', 'This operation is closed.');
+    // Validate before claiming: the lease covers only the requests that follow.
+    if (input.action === 'retry')
+      await this.validate(this.get(previous.draftId, previous.revision));
     const { operation, token } = this.storage.claimUpdateRecovery(
       previous.id,
       input.expectedRecoveryVersion,
-      this.config.timeoutMs * 505 + 10000,
+      this.leaseMs(),
     );
     try {
-      if (input.action === 'retry')
-        await this.validate(this.get(operation.draftId, operation.revision));
       const current = await this.target(operation.target.id);
       if (input.action === 'accept_intended' && !same(current, operation.intended))
         throw new Problem('adoption_mismatch', 'Current state differs from the intended result.');
