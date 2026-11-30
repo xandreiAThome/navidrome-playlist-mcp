@@ -1,6 +1,6 @@
 # One playlist expansion routine for both draft kinds
 
-Status: ready-for-agent
+Status: done
 
 Architecture review item #4 (2026-11-30), fact-checked and decided in
 conversation the same day. Builds on item #1 (draft editing) and item #3
