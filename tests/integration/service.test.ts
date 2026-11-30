@@ -242,6 +242,22 @@ test('publishing verifies public visibility and repeated tracks, then returns th
   );
 });
 
+test('a published draft cannot be reconfigured for discovery', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const draft = await ready(service);
+  await ok(service, 'publish_playlist', { draftId: draft.id, revision: 1, operationKey: 'k' });
+  const result = await service.execute('configure_playlist_discovery', {
+    draftId: draft.id,
+    revision: 1,
+    referenceTrackIds: ['other'],
+  });
+  assert.equal(result.status, 'draft_locked');
+  assert.equal((await ok<Draft>(service, 'get_playlist_draft', { draftId: draft.id })).revision, 1);
+});
+
 test('alternate keys used for a repeated publication cannot be reused for another draft', async (t) => {
   const remote = await navidromeFixture();
   t.onTestFinished(() => remote.close());

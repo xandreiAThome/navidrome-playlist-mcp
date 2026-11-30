@@ -2,13 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { Config } from '../config.ts';
 import type { RemotePlaylist } from '../library.ts';
 import { targetSchema } from './records/drafts.ts';
-import type { Draft, Entry } from './records/drafts.ts';
+import type { UpdateDraft } from './records/drafts.ts';
 import type { UpdateComparison, UpdateOperation } from './records/operations.ts';
 import { Problem } from '../problem.ts';
 import type { ToolInput } from '../tools/inputs.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Navidrome } from '../navidrome/client.ts';
-import { match } from './rules/matching.ts';
+import type { Drafts } from './editing.ts';
 
 const ids = (target: RemotePlaylist) => target.tracks.map((t) => t.id);
 const same = (a: RemotePlaylist, b: RemotePlaylist) =>
@@ -77,22 +77,16 @@ export class Updates {
   constructor(
     private readonly storage: Storage,
     private readonly remote: Navidrome,
+    private readonly drafts: Drafts,
     private readonly config: Config,
   ) {}
 
   get(id: string, revision?: number) {
-    const source = this.storage.getDraft(id, revision);
-    if (!source.update) throw new Problem('invalid_input', 'Choose an update draft.');
-    return source;
+    return this.drafts.read('update', id, revision);
   }
 
   private current(id: string, revision: number) {
-    const source = this.get(id);
-    if (source.revision !== revision)
-      throw new Problem('stale_revision', 'Reload the current update.');
-    if (source.locked)
-      throw new Problem('draft_locked', 'Use operation recovery or create a fresh update.');
-    return source;
+    return this.drafts.current('update', id, revision);
   }
 
   private async target(id: string) {
@@ -102,47 +96,17 @@ export class Updates {
     return targetSchema.parse(target);
   }
 
-  private async entries(input: ToolInput<'save_playlist_update'>['entries']): Promise<Entry[]> {
-    const entries: Entry[] = [];
-    for (const entry of input) {
-      if (entry.omit) entries.push({ request: entry.request, omit: true });
-      else if (entry.trackId)
-        entries.push({
-          request: entry.request,
-          track: await this.remote.getSong(entry.trackId),
-          ...(entry.recommendation ? { recommendation: entry.recommendation } : {}),
-        });
-      else {
-        const found = await this.remote.search(entry.request.title);
-        const resolution = match(entry.request, found.tracks, found.complete);
-        entries.push({
-          request: entry.request,
-          resolution,
-          ...(resolution.track ? { track: resolution.track } : {}),
-        });
-      }
-    }
-    return entries;
-  }
-
   async save(input: ToolInput<'save_playlist_update'>) {
     const previous = input.draftId
       ? this.current(input.draftId, input.expectedRevision!)
       : undefined;
-    const target = previous?.update?.target ?? (await this.target(input.playlistId!));
-    const entries = await this.entries(input.entries);
-    // Match provenance by occurrence; null explicitly establishes a supplied song.
-    const remaining = [...(previous?.entries ?? [])];
-    for (const [index, entry] of entries.entries()) {
-      if (!entry.track || input.entries[index]?.recommendation === null) continue;
-      const oldIndex = remaining.findIndex(
-        (e) => e.track?.id === entry.track?.id && e.recommendation,
-      );
-      const old = oldIndex >= 0 ? remaining.splice(oldIndex, 1)[0] : undefined;
-      if (old?.recommendation) entry.recommendation = old.recommendation;
-      else if (entry.recommendation)
-        throw new Problem('invalid_input', 'Generate recommendations through update discovery.');
-    }
+    const target = previous?.update.target ?? (await this.target(input.playlistId!));
+    const entries = this.drafts.carryProvenance(
+      await this.drafts.entries(input.entries),
+      input.entries,
+      previous?.entries,
+      'Generate recommendations through update discovery.',
+    );
     if (input.retainedTrackIds) {
       if (
         input.retainedTrackIds.some(
@@ -157,7 +121,7 @@ export class Updates {
             retained: input.retainedTrackIds.includes(entry.track!.id),
           };
     }
-    const references = await this.entries(input.references);
+    const references = await this.drafts.entries(input.references);
     const excluded = new Set([
       ...ids(target),
       ...references.flatMap((e) => (e.track && !e.omit ? [e.track.id] : [])),
@@ -176,8 +140,8 @@ export class Updates {
         update: {
           target,
           references,
-          shortfall: previous?.update?.shortfall ?? 0,
-          warnings: previous?.update?.warnings ?? [],
+          shortfall: previous?.update.shortfall ?? 0,
+          warnings: previous?.update.warnings ?? [],
         },
       },
       input.draftId,
@@ -188,7 +152,7 @@ export class Updates {
   preview(input: ToolInput<'preview_playlist_update'>) {
     const source = this.current(input.draftId, input.revision);
     const draft = this.storage.preview(source.id, source.revision);
-    const existing = ids(source.update!.target);
+    const existing = ids(source.update.target);
     const additions = source.entries.flatMap((e) => (e.track && !e.omit ? [e.track.id] : []));
     const all = [...existing, ...additions];
     return {
@@ -204,10 +168,10 @@ export class Updates {
 
   async refresh(input: ToolInput<'refresh_playlist_update'>) {
     const source = this.current(input.draftId, input.revision);
-    const target = await this.target(source.update!.target.id);
+    const target = await this.target(source.update.target.id);
     const excluded = new Set([
       ...ids(target),
-      ...source.update!.references.flatMap((e) => (e.track && !e.omit ? [e.track.id] : [])),
+      ...source.update.references.flatMap((e) => (e.track && !e.omit ? [e.track.id] : [])),
     ]);
     const removedTrackIds = source.entries
       .filter((e) => e.recommendation && e.track && excluded.has(e.track.id))
@@ -220,11 +184,11 @@ export class Updates {
           (e) => !e.recommendation || !e.track || !excluded.has(e.track.id),
         ),
         update: {
-          ...source.update!,
+          ...source.update,
           target,
           warnings: [
             ...new Set([
-              ...source.update!.warnings,
+              ...source.update.warnings,
               ...removedTrackIds.map((id) => 'Removed excluded recommendation: ' + id),
             ]),
           ],
@@ -236,8 +200,8 @@ export class Updates {
     return { draft, removedTrackIds };
   }
 
-  private async validate(source: Draft) {
-    if ([...source.entries, ...(source.update?.references ?? [])].some((e) => !e.omit && !e.track))
+  private async validate(source: UpdateDraft) {
+    if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
       throw new Problem(
         'unresolved_songs',
         'Resolve or explicitly omit every addition and reference-only song.',
@@ -264,7 +228,7 @@ export class Updates {
     if (this.config.requireApproval && input.approval?.revision !== source.revision)
       throw new Problem('approval_required', 'Assert approval of this exact revision.');
     await this.validate(source);
-    const target = source.update!.target;
+    const target = source.update.target;
     const additions = source.entries.flatMap((e) => (e.track && !e.omit ? [e.track] : []));
     const operation: UpdateOperation = {
       kind: 'update',

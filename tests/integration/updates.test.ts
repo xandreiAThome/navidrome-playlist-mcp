@@ -44,6 +44,21 @@ test('append preserves ordered occurrences and metadata and retries return the r
   expect(remote.controls.appendRequests).toBe(1);
 });
 
+test('update drafts are previewed only through the update preview', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  remote.playlists.push({ id: 'target', name: 'Target', public: true, entry: [] });
+  const app = createApp(remote.config);
+  t.onTestFinished(() => app.close());
+  const saved = await app.execute('save_playlist_update', { playlistId: 'target', entries: [] });
+  expect(saved.status).toBe('ok');
+  if (saved.status !== 'ok') return;
+  const ref = { draftId: (saved.data as { id: string }).id, revision: 1 };
+  expect((await app.execute('preview_playlist', ref)).status).toBe('invalid_input');
+  expect((await app.execute('get_playlist_update', ref)).data).toMatchObject({ previewed: false });
+  expect((await app.execute('get_playlist_draft', ref)).status).toBe('ok');
+});
+
 test('target conflicts require refresh and a new preview without locking editable intent', async (t) => {
   const remote = await navidromeFixture();
   t.onTestFinished(() => remote.close());

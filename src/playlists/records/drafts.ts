@@ -55,6 +55,14 @@ export const draftSchema = z.object({
   update: updateStateSchema.optional(),
 });
 export type Draft = z.infer<typeof draftSchema>;
+export type EntryInput = z.infer<typeof entryInputSchema>;
+export type UpdateState = z.infer<typeof updateStateSchema>;
+/** A draft that publishes a new playlist. */
+export type PlaylistDraft = Draft & { update?: undefined };
+/** A draft that appends to one existing playlist. */
+export type UpdateDraft = Draft & { update: UpdateState };
+export type DraftKind = 'playlist' | 'update';
+export type DraftOfKind<K extends DraftKind> = K extends 'update' ? UpdateDraft : PlaylistDraft;
 export type UpdatePreview = {
   draft: Draft;
   existingCount: number;

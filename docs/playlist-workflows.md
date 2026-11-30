@@ -31,6 +31,7 @@ occurrence an explicit requested addition.
 
 Use `expand_playlist_update` for balanced recommendations, then
 `preview_playlist_update` and `apply_playlist_update` for that exact revision.
+`preview_playlist` rejects update drafts.
 Persist request and operation keys across retries. The preview includes the full
 resulting order, repetition warnings, separate references, and discovery
 shortfalls. Existing playlist size does not consume the 500 addition slots.

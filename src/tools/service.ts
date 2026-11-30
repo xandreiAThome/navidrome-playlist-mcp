@@ -1,16 +1,13 @@
 import type { Updates } from '../playlists/updates.ts';
 import { z } from 'zod';
-import type { RequestedSong } from '../library.ts';
-import type { Entry } from '../playlists/records/drafts.ts';
 import { Problem } from '../problem.ts';
 import { toolSchemas } from './inputs.ts';
 import type { ToolInput, ToolName } from './inputs.ts';
 import type { Result, ToolData, ToolHandlers } from './outputs.ts';
 import type { Navidrome } from '../navidrome/client.ts';
-import { match } from '../playlists/rules/matching.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Publication } from '../playlists/publication.ts';
-import type { AudioMuse } from '../discovery/adapters/audiomuse.ts';
+import type { Drafts } from '../playlists/editing.ts';
 import type { Discovery } from '../discovery/service.ts';
 
 export class PlaylistService {
@@ -18,15 +15,11 @@ export class PlaylistService {
   constructor(
     private readonly storage: Storage,
     navidrome: Navidrome,
+    drafts: Drafts,
     publication: Publication,
-    audiomuse: AudioMuse,
     discovery: Discovery,
     updates: Updates,
   ) {
-    const resolve = async (song: RequestedSong) => {
-      const found = await navidrome.search(song.title);
-      return match(song, found.tracks, found.complete);
-    };
     this.handlers = {
       save_playlist_update: (value) => updates.save(value),
       get_playlist_update: (value) => updates.get(value.draftId, value.revision),
@@ -36,7 +29,7 @@ export class PlaylistService {
       apply_playlist_update: (value) => updates.apply(value),
       get_update_operation: (value) => updates.inspect(value.operationId),
       reconcile_playlist_update: (value) => updates.reconcile(value),
-      configure_playlist_discovery: (value) => discovery.configure(value),
+      configure_playlist_discovery: (value) => drafts.configure(value),
       expand_playlist_draft: (value) => discovery.expand(value),
       find_similar_tracks: ({ trackId, count, allowAlternateVersions }) =>
         discovery.similar(trackId, count, allowAlternateVersions),
@@ -51,75 +44,15 @@ export class PlaylistService {
       search_tracks: ({ query }) => navidrome.search(query),
       resolve_tracks: async ({ songs }) => {
         const resolutions = [];
-        for (const song of songs) resolutions.push(await resolve(song));
+        for (const song of songs) resolutions.push(await drafts.resolve(song));
         return { resolutions };
       },
       list_playlists: () => navidrome.listPlaylists(),
       get_playlist: ({ playlistId }) => navidrome.getPlaylist(playlistId),
-      get_playlist_draft: ({ draftId, revision }) => storage.getDraft(draftId, revision),
-      preview_playlist: ({ draftId, revision }) => storage.preview(draftId, revision),
-      copy_playlist_draft: ({ draftId, revision, name }) => {
-        const source = storage.getDraft(draftId, revision);
-        if (source.update) throw new Problem('invalid_input', 'Use the update tools.');
-        return storage.saveDraft({
-          name: name ?? source.name,
-          visibility: source.visibility,
-          entries: source.entries,
-          referenceTrackIds: source.referenceTrackIds,
-        });
-      },
-      save_playlist_draft: async (value) => {
-        const previous = value.draftId ? storage.getDraft(value.draftId) : undefined;
-        if (previous?.update) throw new Problem('invalid_input', 'Use the update tools.');
-        const entries: Entry[] = [];
-        for (const entry of value.entries) {
-          if (entry.omit) entries.push({ request: entry.request, omit: true });
-          else if (entry.trackId)
-            entries.push({
-              request: entry.request,
-              track: await navidrome.getSong(entry.trackId),
-              ...(entry.recommendation ? { recommendation: entry.recommendation } : {}),
-            });
-          else {
-            const resolution = await resolve(entry.request);
-            entries.push({
-              request: entry.request,
-              ...(resolution.track ? { track: resolution.track } : {}),
-              resolution,
-            });
-          }
-        }
-        for (const [index, entry] of entries.entries()) {
-          if (
-            entry.track &&
-            !entry.recommendation &&
-            value.entries[index]?.recommendation !== null
-          ) {
-            const recommendation = previous?.entries.find(
-              (old) => old.track?.id === entry.track!.id && old.recommendation,
-            )?.recommendation;
-            if (recommendation) entry.recommendation = recommendation;
-          }
-        }
-        const referenceTrackIds = previous?.referenceTrackIds?.filter((id) =>
-          entries.some(
-            (entry) =>
-              entry.track?.id === id &&
-              !entry.omit &&
-              (!entry.recommendation || entry.recommendation.retained),
-          ),
-        );
-        return storage.saveDraft(
-          {
-            name: value.name,
-            visibility: value.visibility,
-            entries,
-            ...(referenceTrackIds ? { referenceTrackIds } : {}),
-          },
-          value.draftId,
-          value.expectedRevision,
-        );
-      },
+      get_playlist_draft: ({ draftId, revision }) => drafts.get(draftId, revision),
+      preview_playlist: (value) => drafts.preview(value),
+      copy_playlist_draft: (value) => drafts.copy(value),
+      save_playlist_draft: (value) => drafts.save(value),
       publish_playlist: (value) => publication.publish(value),
       get_operation: ({ operationId }) => storage.getOperation(operationId),
       reconcile_operation: (value) => publication.reconcile(value),

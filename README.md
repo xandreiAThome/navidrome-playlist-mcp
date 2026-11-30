@@ -7,76 +7,30 @@ Connect it to an MCP client, then ask for what you want:
 - “Add this song list to my Road Trip playlist.”
 - “Find songs similar to these and add them to Evening.” (Requires AudioMuse.)
 
-You can review matches and preview the result before anything changes in
+You review matches and preview the result before anything changes in
 Navidrome. Existing playlists keep their name, visibility, and track order.
 
 ## Get started
 
-You'll need a running Navidrome server and Node 26.13.0 or newer. Run:
+You need a running Navidrome server and Node 26.13.0 or newer. Run:
 
 ```sh
 npx @xandreiathome/navidrome-playlist-mcp@latest setup
 ```
 
-Setup asks for your Navidrome URL, username, and password, and checks them
-before going further. It shows the server version and account it connected to,
-and asks again for any value that fails, so it never saves a configuration that
-doesn't work. You can paste the URL with or without a trailing `/` or `/rest`.
+Setup checks your Navidrome URL, username, and password, optionally sets up
+AudioMuse recommendations, and installs the server into the MCP clients you
+choose: Claude Code, Claude Desktop, VS Code, Cursor, Codex, Gemini CLI, GitHub
+Copilot CLI, Windsurf, or OpenCode. Restart your client afterwards.
 
-It then offers to set up AudioMuse recommendations (see
-[Want recommendations?](#want-recommendations)) and asks which MCP clients to
-install the server into. Clients found on this machine are listed first and
-preselected. Supported clients are Claude Code, Claude Desktop, VS Code, Cursor,
-Codex, Gemini CLI, GitHub Copilot CLI, Windsurf, and OpenCode. For anything else, choose
-"Show config to copy manually". Restart your MCP client afterwards to load the
-server.
-
-Setup adds a `navidrome` server to each client's user-level configuration,
-pinned to the version you ran, and leaves the client's other servers alone. It
-keeps your credentials only in that entry's `env` block and makes the file
-readable only by you. To upgrade (see [Upgrading](#upgrading)), add a client,
-or change credentials, run setup again. When a client already has the entry,
-setup shows what would change, with secrets masked, and asks before overwriting. If `XDG_CONFIG_HOME` points somewhere
-other than `~/.config`, setup prints the OpenCode entry for you to copy instead
-of writing it.
-
-### Run setup without prompts
-
-Flags answer setup's questions so it can run from a script. Run `setup --help`
-to list them, or `navidrome-playlist-mcp --help` for the top-level commands:
-
-| Flag                    | Answers                                                                           |
-| ----------------------- | --------------------------------------------------------------------------------- |
-| `--url <url>`           | The Navidrome URL.                                                                |
-| `--username <name>`     | The Navidrome username.                                                           |
-| `--client <id>`         | A client to install into; repeat for several. `manual` prints the config to copy. |
-| `--audiomuse-url <url>` | Sets up AudioMuse at this URL.                                                    |
-| `--yes`, `-y`           | Asks nothing; see below.                                                          |
-| `-h`, `--help`          | Prints setup's usage and exits; other flags are ignored.                          |
-
-Client IDs are `claude-code`, `claude-desktop`, `vscode`, `cursor`, `codex`,
-`gemini-cli`, `github-copilot-cli`, `windsurf`, `opencode`, and `manual`. Secrets are never
-flags: setup reads the password from `NAVIDROME_PASSWORD` and the AudioMuse
-token from `AUDIOMUSE_API_TOKEN`, or asks for them. Without `--yes`, setup asks
-only for what the flags leave out. `--yes` needs `--client`. On a first
-install it also needs `--url`, `--username`, and `NAVIDROME_PASSWORD` (plus
-`AUDIOMUSE_API_TOKEN` with `--audiomuse-url`); when a client already has the
-entry, its saved values fill in whatever the flags and environment leave out,
-and flags and environment win over them. Without `--audiomuse-url` or a saved
-AudioMuse setup, `--yes` skips AudioMuse. It stops before writing anything if a
-value fails its check or if the saved entries in different clients differ. It
-overwrites an existing entry after showing its masked diff.
-
-```sh
-NAVIDROME_PASSWORD=... npx -y @xandreiathome/navidrome-playlist-mcp@latest setup \
-  --yes --url https://music.example.com --username me --client claude-code
-```
+Credentials stay only in the client's server entry, which is readable only by
+you. Run `setup --help` for flags that let setup run from a script without
+prompts.
 
 ### Configure a client by hand
 
-Your MCP client starts the server over stdin/stdout. The installed server reads
-settings only from its process environment, so put them in the client's `env`
-block rather than a `.env` file:
+The server reads settings only from its process environment, so put them in
+the client's `env` block:
 
 | Variable              | Value                                         |
 | --------------------- | --------------------------------------------- |
@@ -87,8 +41,7 @@ block rather than a `.env` file:
 | `AUDIOMUSE_API_TOKEN` | Optional. Your AudioMuse API token.           |
 | `AUDIOMUSE_SERVER`    | Required with AudioMuse. Its media server ID. |
 
-[.env.example](.env.example) lists every setting. For example, replacing
-`<version>` with a published version:
+[.env.example](.env.example) lists every setting.
 
 ```json
 {
@@ -106,92 +59,23 @@ block rather than a `.env` file:
 }
 ```
 
-Pinning the version means upgrades happen only when you change it.
-
 ## Upgrading
 
-Installs are pinned to the release that wrote them, so nothing upgrades on its
-own. To upgrade to the newest release, run:
+Installs are pinned to a version, so nothing upgrades on its own. Run setup
+again with `@latest`; it reuses your saved settings and shows what would change
+before writing. All clients share one database, so upgrade them together, and
+back up the database first: a newer release may migrate it, and rolling back
+means restoring that copy. See the
+[release notes](https://github.com/xandreiAThome/navidrome-playlist-mcp/releases)
+for what changed.
 
-```sh
-npx -y @xandreiathome/navidrome-playlist-mcp@latest setup
-```
-
-Setup starts from the entry already saved in your clients. It offers the saved
-Navidrome URL, username, and AudioMuse URL as defaults, asks whether to keep
-each saved secret without showing it, and checks every value again before
-writing; a value that fails is asked for again. If clients hold different
-entries, it shows the differences, with secrets masked, and asks which one to
-start from. Other saved settings, such as `NAVIDROME_DB_PATH`, carry over
-unchanged.
-
-Every client that already has the server is preselected and listed with the
-release it runs. For each one, setup shows what would change; confirm the diff,
-then restart the clients. To upgrade without prompts, name each client to
-upgrade:
-
-```sh
-npx -y @xandreiathome/navidrome-playlist-mcp@latest setup --yes --client claude-code
-```
-
-The [release notes on GitHub](https://github.com/xandreiAThome/navidrome-playlist-mcp/releases)
-list what changed in each release and any steps a breaking release needs.
-
-All clients share one database, so upgrade them together. A newer release may
-migrate the database, and a client left on an older release then fails to
-start. Setup warns when you leave out a client on an older release and offers
-to go back and select it; with `--yes` it warns and continues.
-
-Rolling back to an older release after a migration means restoring a copy of the
-database file taken before the upgrade, so copy it before upgrading. By default
-it is `navidrome-playlist-mcp/playlists.sqlite` in your per-user data directory
-(see [A few things to know](#a-few-things-to-know)), or the file
-`NAVIDROME_DB_PATH` names. From 0.2.1 on, running an older release's setup
-labels the change a downgrade in the diff and defaults to leaving the entry
-unchanged.
-
-## Run locally instead
-
-Requires Node 26.13.0 or newer and pnpm.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-```
-
-Copy [.env.example](.env.example) to `.env` if you haven't configured one already.
-Fill in your Navidrome credentials. `NAVIDROME_DB_PATH` is optional; leave it
-unset to use the per-user default described under
-[A few things to know](#a-few-things-to-know).
-
-For your MCP client, use `node` as the command with these arguments:
-
-```json
-[
-  "--env-file=/absolute/path/to/navidrome-playlist-mcp/.env",
-  "/absolute/path/to/navidrome-playlist-mcp/dist/cli.js"
-]
-```
-
-## Want recommendations?
+## Recommendations (optional)
 
 Song lists work on their own. For similarity and description-based
 recommendations, connect a separately installed AudioMuse-AI 3.7.x instance
-(validated on v3.7.5).
-
-Answer yes when setup asks "Set up AudioMuse recommendations?", then enter
-AudioMuse's URL and API token. Setup checks the token and the release, and finds
-the AudioMuse media server that matches your Navidrome URL, asking you to choose
-when several match. Once it's installed, ask your assistant to calibrate
-recommendations.
-
-Recommendations stay off until you calibrate them: your assistant collects
-candidates, you rate them while listening in Navidrome, and it saves a quality
-cutoff per scale in the local database. [Calibration](docs/calibration.md)
-explains how it works, when to recalibrate, and how to move cutoffs from an old
-calibration file. To configure AudioMuse by hand, see
-[AudioMuse setup](docs/discovery.md); `AUDIOMUSE_SERVER` is the `server_id` of
-your Navidrome connection in AudioMuse's `GET /api/servers` response.
+(validated on v3.7.5) during setup, then ask your assistant to calibrate
+recommendations. They stay off until you do. See
+[calibration](docs/calibration.md) and [AudioMuse setup](docs/discovery.md).
 
 ## Available tools
 
@@ -251,36 +135,30 @@ retry rules.
 - New playlists default to public. Ask for private when you want it.
 - Set `NAVIDROME_REQUIRE_APPROVAL=true` to require your agent to assert approval
   of the exact preview before writing.
-- Drafts and recovery history persist in SQLite. Local runs default to
-  `navidrome-playlist-mcp/playlists.sqlite` in your per-user data directory, so
-  every MCP client shares one database regardless of its working directory:
-  - Linux: `$XDG_DATA_HOME`, or `~/.local/share` when unset.
-  - macOS: `~/Library/Application Support`.
-  - Windows: `%LOCALAPPDATA%`.
-
-  Set `NAVIDROME_DB_PATH` to use another location. Keep backups when upgrading.
-
-- Upgrading from a version that stored the database in `.data/playlists.sqlite`
-  under the working directory? Either set `NAVIDROME_DB_PATH` to that file's
-  absolute path or move the file to the new default location. The server does not
-  detect or import the old file.
-- If a write's outcome is uncertain, inspect and reconcile it before trying again.
-  The server blocks uncertain appends to prevent accidental duplicates.
-- If the server exits immediately, it prints one generic startup error on purpose.
-  Check that an absolute `NAVIDROME_DB_PATH` in `.env` still exists after moving
-  or renaming the checkout.
-- Keep credentials in `.env` or your process environment.
-
-[Playlist workflows and recovery](docs/playlist-workflows.md) explains the tools.
-[.env.example](.env.example) lists the available settings.
+- Drafts and history live in `navidrome-playlist-mcp/playlists.sqlite` in your
+  per-user data directory (`$XDG_DATA_HOME` or `~/.local/share` on Linux,
+  `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows). Set
+  `NAVIDROME_DB_PATH` to use another file. A database left in
+  `.data/playlists.sqlite` by older versions is not imported; point
+  `NAVIDROME_DB_PATH` at it or move it.
+- If a write's outcome is uncertain, inspect and reconcile it before trying
+  again. [Playlist workflows](docs/playlist-workflows.md) explains the tools and
+  recovery.
+- If the server exits immediately, it prints one generic startup error on
+  purpose. Check your settings and that the database path exists.
 
 ## Development
 
+Requires Node 26.13.0 or newer and pnpm.
+
 ```sh
-pnpm dev
+pnpm install --frozen-lockfile
 pnpm check       # formatting, lint, types, build, and tests
 pnpm test:watch  # integration tests while editing
 ```
 
-See the [project map](docs/project-map.md), [architecture](docs/architecture.md),
-and [coding standards](docs/coding-standards.md) for more detail.
+To run a local build from a client, use `node` with
+`["--env-file=/abs/path/.env", "/abs/path/dist/cli.js"]` after `pnpm build`.
+See the [project map](docs/project-map.md),
+[architecture](docs/architecture.md), and
+[coding standards](docs/coding-standards.md).
