@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Config } from '../../config.ts';
 import { Problem } from '../../problem.ts';
+import type { CalibrationBinding } from '../records/calibration.ts';
 import {
   isSupportedRelease,
   releaseMinor,
@@ -41,6 +42,34 @@ export class UnsupportedRelease extends Problem {
   }
 }
 
+/**
+ * A track AudioMuse suggests for a reference track, listening description, or
+ * calibration probe, before validation against the library and the quality cutoff.
+ */
+export type RecommendationCandidate = {
+  /** The library track ID AudioMuse reports. */
+  trackId: string;
+  title: string;
+  artist: string;
+  /** A distance (similarity query) or a similarity (description query). */
+  score: number;
+};
+
+const rowSchema = z.object({
+  item_id: z.string().min(1).max(500),
+  title: z.string().min(1),
+  author: z.string().min(1),
+  similarity: z.number().finite().optional(),
+  distance: z.number().finite().nonnegative().optional(),
+});
+
+const toCandidate = (row: z.infer<typeof rowSchema>, score: number): RecommendationCandidate => ({
+  trackId: row.item_id,
+  title: row.title,
+  artist: row.author,
+  score,
+});
+
 export class AudioMuse {
   constructor(
     private readonly config: Config['audiomuse'],
@@ -57,12 +86,116 @@ export class AudioMuse {
   }
 
   /**
+   * Reports `audiomuse_unavailable` when AudioMuse is not configured, without
+   * any AudioMuse request.
+   */
+  requireConfigured(): void {
+    this.configured();
+  }
+
+  /**
+   * Starts a discovery attempt's time budget and checks the supported release and
+   * selected server under it. Callers bound the rest of the attempt by `signal`;
+   * `binding` is the deployment a calibration saved now would be bound to.
+   */
+  async connect(): Promise<{ signal: AbortSignal; binding: CalibrationBinding }> {
+    const { url, server, budgetMs } = this.configured();
+    const signal = AbortSignal.timeout(budgetMs);
+    const release = await this.supportedVersion(signal);
+    await this.verifyServer(signal);
+    return {
+      signal,
+      binding: { audiomuseUrl: url, server, navidromeUrl: this.navidromeUrl, release },
+    };
+  }
+
+  /**
+   * Up to `limit` recommendation candidates for a library track, closest first.
+   * Each score is a distance: lower is better. Reports `analysis_unavailable`
+   * when the track's analysis cannot be confirmed or the search fails.
+   */
+  async similarTo(
+    trackId: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<RecommendationCandidate[]> {
+    try {
+      const availability = z
+        .object({ max_distance: z.number().finite().nonnegative() })
+        .safeParse(
+          await this.request('/api/max_distance', signal, undefined, { item_id: trackId }),
+        );
+      if (!availability.success) throw new Error('Invalid availability evidence');
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new Problem(
+        'analysis_unavailable',
+        'Cannot establish usable analysis for this reference track; check the index or explicitly change the reference set.',
+        { trackId, availability: 'unknown' },
+      );
+    }
+    let body: unknown;
+    try {
+      body = await this.request('/api/similar_tracks', signal, undefined, {
+        item_id: trackId,
+        n: String(limit),
+        eliminate_duplicates: 'false',
+        radius_similarity: 'false',
+        mood_similarity: 'false',
+      });
+    } catch (error) {
+      if (signal.aborted) throw error;
+      throw new Problem(
+        'analysis_unavailable',
+        'Similarity search failed for this reference track; no matches and missing analysis cannot be distinguished safely.',
+        { trackId, availability: 'unknown' },
+      );
+    }
+    const parsed = z
+      .array(rowSchema.extend({ distance: z.number().finite().nonnegative() }))
+      .max(limit)
+      .safeParse(body);
+    if (!parsed.success)
+      throw new Problem('audiomuse_error', 'AudioMuse returned invalid similarity results.', {
+        trackId,
+      });
+    return parsed.data
+      .sort((a, b) => a.distance - b.distance)
+      .map((row) => toCandidate(row, row.distance));
+  }
+
+  /**
+   * Up to `limit` recommendation candidates for a listening description, most
+   * similar first. Each score is a similarity: higher is better.
+   */
+  async describedBy(
+    description: string,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<RecommendationCandidate[]> {
+    const body = await this.request('/api/clap/search', signal, { query: description, limit });
+    const parsed = z
+      .object({
+        results: z.array(rowSchema.extend({ similarity: z.number().finite() })).max(limit),
+      })
+      .safeParse(body);
+    if (!parsed.success)
+      throw new Problem(
+        'audiomuse_error',
+        'AudioMuse returned invalid description-search results.',
+      );
+    return parsed.data.results
+      .sort((a, b) => b.similarity - a.similarity)
+      .map((row) => toCandidate(row, row.similarity));
+  }
+
+  /**
    * Sends one request with the configured server. Setup leaves the server empty
    * to read the version and server listings before one is chosen. Failures are
    * {@link RequestFailed} problems saying whether AudioMuse was unreachable or
    * rejected the request (with the HTTP status).
    */
-  async request(
+  private async request(
     path: string,
     signal: AbortSignal,
     body?: object,
@@ -98,12 +231,10 @@ export class AudioMuse {
     }
   }
 
+  /** Checks the deployment as {@link connect} does; `binding` is the live calibration binding. */
   async checkConnection() {
-    const config = this.configured();
-    const signal = AbortSignal.timeout(config.budgetMs);
-    const version = await this.supportedVersion(signal);
-    await this.verifyServer(signal);
-    return { connected: true, version };
+    const { binding } = await this.connect();
+    return { connected: true, version: binding.release, binding };
   }
 
   /** The deployment's release, rejected unless it is a supported minor release. */

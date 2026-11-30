@@ -31,6 +31,10 @@ _Avoid_: Selected track
 A library track suggested because it fits a listening description or other songs, rather than as a match for a requested song. A recommendation is not a selection until accepted into a playlist draft.
 _Avoid_: Candidate match
 
+**Recommendation candidate**:
+A track AudioMuse suggests for a reference track, listening description, or calibration probe, before it is validated against the library and the quality cutoff. Only a candidate that passes both becomes a recommended track.
+_Avoid_: Candidate match, Recommended track
+
 **Playlist expansion**:
 Adding recommended tracks to a playlist draft based on a supplied song list.
 
@@ -116,7 +120,7 @@ A library track or listening description whose recommendation candidates the use
 _Avoid_: Reference track, seed
 
 **Calibration rating**:
-The user's judgment that one candidate for a calibration probe is a good or poor fit.
+The user's judgment that one recommendation candidate for a calibration probe is a good or poor fit.
 
 **Quality cutoff**:
 The limit a recommended track's score must meet to be offered: the similarity cutoff (a maximum distance) or the description cutoff (a minimum similarity). Recommendations that miss it are reported as a shortfall, never substituted.
