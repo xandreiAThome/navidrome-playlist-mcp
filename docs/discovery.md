@@ -35,7 +35,8 @@ accept a recommendation, pass its `track.id` as `trackId` and preserve its
 `recommendation` metadata in a `save_playlist_draft` entry, alongside the track's
 title and artist as `request`.
 
-Draft edits preserve existing recommendation provenance when it is unspecified.
+Draft edits preserve existing recommendation provenance when it is unspecified,
+one previous recommendation per occurrence of the same track.
 Pass `recommendation: null` on an explicit selection to make that occurrence a
 supplied song instead. Releasing a recommendation removes it from explicit
 references unless it has also become a supplied song.

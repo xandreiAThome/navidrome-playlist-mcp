@@ -101,19 +101,12 @@ export class Updates {
       ? this.current(input.draftId, input.expectedRevision!)
       : undefined;
     const target = previous?.update.target ?? (await this.target(input.playlistId!));
-    const entries = await this.drafts.entries(input.entries);
-    // Match provenance by occurrence; null explicitly establishes a supplied song.
-    const remaining = [...(previous?.entries ?? [])];
-    for (const [index, entry] of entries.entries()) {
-      if (!entry.track || input.entries[index]?.recommendation === null) continue;
-      const oldIndex = remaining.findIndex(
-        (e) => e.track?.id === entry.track?.id && e.recommendation,
-      );
-      const old = oldIndex >= 0 ? remaining.splice(oldIndex, 1)[0] : undefined;
-      if (old?.recommendation) entry.recommendation = old.recommendation;
-      else if (entry.recommendation)
-        throw new Problem('invalid_input', 'Generate recommendations through update discovery.');
-    }
+    const entries = this.drafts.carryProvenance(
+      await this.drafts.entries(input.entries),
+      input.entries,
+      previous?.entries,
+      'Generate recommendations through update discovery.',
+    );
     if (input.retainedTrackIds) {
       if (
         input.retainedTrackIds.some(

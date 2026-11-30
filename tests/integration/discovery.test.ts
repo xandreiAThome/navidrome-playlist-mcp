@@ -717,6 +717,30 @@ test('unresolved originals block expansion, explicit reference exclusion keeps o
   );
 });
 
+test('draft edits carry recommendation provenance per occurrence', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const request = { title: 'Teardrop', artist: 'Massive Attack' };
+  const recommendation = { kind: 'description', score: 0.9 };
+  const draft = await ok<Draft>(service, 'save_playlist_draft', {
+    name: 'Recommended',
+    entries: [{ request, trackId: 'other', recommendation }],
+  });
+  const repeated = await ok<Draft>(service, 'save_playlist_draft', {
+    draftId: draft.id,
+    expectedRevision: 1,
+    name: 'Repeated',
+    entries: [
+      { request, trackId: 'other' },
+      { request, trackId: 'other' },
+    ],
+  });
+  assert.deepEqual(repeated.entries[0]?.recommendation, draft.entries[0]?.recommendation);
+  assert.equal(repeated.entries[1]?.recommendation, undefined);
+});
+
 test('a previously recommended recording can be explicitly made a supplied song', async (t) => {
   const remote = await navidromeFixture();
   t.onTestFinished(() => remote.close());

@@ -97,19 +97,40 @@ export class Drafts {
     return entries;
   }
 
+  /**
+   * Carries recommendation provenance from the previous revision, one previous
+   * recommendation per occurrence of the same track. `recommendation: null` makes
+   * an occurrence a supplied song. Supplied provenance is kept unless
+   * `rejectSupplied` gives the reason to refuse it; previous provenance then wins.
+   */
+  carryProvenance(
+    entries: Entry[],
+    input: EntryInput[],
+    previous: Entry[] = [],
+    rejectSupplied?: string,
+  ): Entry[] {
+    const remaining = previous.filter((entry) => entry.recommendation);
+    for (const [index, entry] of entries.entries()) {
+      if (!entry.track || input[index]?.recommendation === null) continue;
+      const oldIndex = remaining.findIndex((old) => old.track?.id === entry.track!.id);
+      const old = oldIndex >= 0 ? remaining.splice(oldIndex, 1)[0] : undefined;
+      if (entry.recommendation && rejectSupplied && !old)
+        throw new Problem('invalid_input', rejectSupplied);
+      if (old && (!entry.recommendation || rejectSupplied))
+        entry.recommendation = old.recommendation;
+    }
+    return entries;
+  }
+
   async save(input: ToolInput<'save_playlist_draft'>): Promise<Draft> {
     const previous = input.draftId
       ? this.current('playlist', input.draftId, input.expectedRevision!)
       : undefined;
-    const entries = await this.entries(input.entries);
-    for (const [index, entry] of entries.entries()) {
-      if (entry.track && !entry.recommendation && input.entries[index]?.recommendation !== null) {
-        const recommendation = previous?.entries.find(
-          (old) => old.track?.id === entry.track!.id && old.recommendation,
-        )?.recommendation;
-        if (recommendation) entry.recommendation = recommendation;
-      }
-    }
+    const entries = this.carryProvenance(
+      await this.entries(input.entries),
+      input.entries,
+      previous?.entries,
+    );
     const referenceTrackIds = previous?.referenceTrackIds?.filter((id) =>
       validReference(entries, id),
     );
