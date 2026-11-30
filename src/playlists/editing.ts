@@ -156,7 +156,9 @@ export class Drafts {
     });
   }
 
+  /** Records a preview of a playlist draft; update drafts use the update preview. */
   preview(input: ToolInput<'preview_playlist'>): Draft {
+    this.current('playlist', input.draftId, input.revision, { allowLocked: true });
     return this.storage.preview(input.draftId, input.revision);
   }
 

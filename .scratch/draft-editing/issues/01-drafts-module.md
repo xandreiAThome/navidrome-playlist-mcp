@@ -19,3 +19,6 @@ Implement the [draft-editing spec](../spec.md) in three commits:
 Run `pnpm check` before completion.
 
 ## Comments
+
+Implemented on `refactor/draft-editing` in three commits: the Drafts refactor,
+per-occurrence provenance, and update-draft rejection in `preview_playlist`.

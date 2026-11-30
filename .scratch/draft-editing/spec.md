@@ -1,6 +1,6 @@
 # Give playlist draft editing an owning module
 
-Status: in-progress
+Status: done
 
 ## Problem
 

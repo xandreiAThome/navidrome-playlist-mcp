@@ -161,7 +161,7 @@ const tools: { name: ToolName; readOnly: boolean; description: string }[] = [
     name: 'preview_playlist',
     readOnly: false,
     description:
-      'Present and record a preview of the exact current revision. Review name, visibility, selections and omissions before publishing.',
+      'Present and record a preview of the exact current revision of a playlist draft. Review name, visibility, selections and omissions before publishing. Update drafts use preview_playlist_update.',
   },
   {
     name: 'publish_playlist',
