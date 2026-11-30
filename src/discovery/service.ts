@@ -61,11 +61,11 @@ export class Discovery {
    * `calibration_required` when the scale is missing or stale.
    */
   private async start(scale: CalibrationScale) {
-    this.audiomuse.deployment();
-    // A missing calibration is reported before any AudioMuse request.
+    // Not configured, then a missing calibration, are reported before any AudioMuse request.
+    this.audiomuse.requireConfigured();
     if (!this.storage.currentCalibration(scale)) throw missingCalibration(scale);
-    const { signal, release, deployment } = await this.audiomuse.connect();
-    const status = this.calibrationStatus(scale, { ...deployment, release });
+    const { signal, binding } = await this.audiomuse.connect();
+    const status = this.calibrationStatus(scale, binding);
     if (status.state === 'stale')
       throw new Problem(
         'calibration_required',
@@ -88,13 +88,12 @@ export class Discovery {
 
   /** The deployment's connection and each scale's calibration status. */
   async status(): Promise<ToolData['check_audiomuse_connection']> {
-    const connection = await this.audiomuse.checkConnection();
-    const live = { ...this.audiomuse.deployment(), release: connection.version };
+    const { binding, ...connection } = await this.audiomuse.checkConnection();
     return {
       ...connection,
       calibration: {
-        similarity: this.calibrationStatus('similarity', live),
-        description: this.calibrationStatus('description', live),
+        similarity: this.calibrationStatus('similarity', binding),
+        description: this.calibrationStatus('description', binding),
       },
     };
   }
@@ -145,11 +144,11 @@ export class Discovery {
         'invalid_input',
         'A similarity cutoff is a distance and cannot be negative.',
       );
-    const { release, deployment } = await this.audiomuse.connect();
+    const { binding } = await this.audiomuse.connect();
     const saved = this.storage.saveCalibration({
       scale,
       cutoff,
-      binding: { ...deployment, release },
+      binding,
       // The proposal is checked against the ratings inside the save's transaction.
       ...(note
         ? { note }

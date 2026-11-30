@@ -55,9 +55,6 @@ export type RecommendationCandidate = {
   score: number;
 };
 
-/** The deployment a calibration is bound to, apart from the release. */
-export type Deployment = Omit<CalibrationBinding, 'release'>;
-
 const rowSchema = z.object({
   item_id: z.string().min(1).max(500),
   title: z.string().min(1),
@@ -66,7 +63,7 @@ const rowSchema = z.object({
   distance: z.number().finite().nonnegative().optional(),
 });
 
-const candidate = (row: z.infer<typeof rowSchema>, score: number): RecommendationCandidate => ({
+const toCandidate = (row: z.infer<typeof rowSchema>, score: number): RecommendationCandidate => ({
   trackId: row.item_id,
   title: row.title,
   artist: row.author,
@@ -89,23 +86,27 @@ export class AudioMuse {
   }
 
   /**
-   * The deployment a calibration saved now would be bound to, apart from the
-   * release; reports `audiomuse_unavailable` when AudioMuse is not configured.
+   * Reports `audiomuse_unavailable` when AudioMuse is not configured, without
+   * any AudioMuse request.
    */
-  deployment(): Deployment {
-    const { url, server } = this.configured();
-    return { audiomuseUrl: url, server, navidromeUrl: this.navidromeUrl };
+  requireConfigured(): void {
+    this.configured();
   }
 
   /**
    * Starts a discovery attempt's time budget and checks the supported release and
-   * selected server under it. Callers bound the rest of the attempt by `signal`.
+   * selected server under it. Callers bound the rest of the attempt by `signal`;
+   * `binding` is the deployment a calibration saved now would be bound to.
    */
-  async connect() {
-    const signal = AbortSignal.timeout(this.configured().budgetMs);
+  async connect(): Promise<{ signal: AbortSignal; binding: CalibrationBinding }> {
+    const { url, server, budgetMs } = this.configured();
+    const signal = AbortSignal.timeout(budgetMs);
     const release = await this.supportedVersion(signal);
     await this.verifyServer(signal);
-    return { signal, release, deployment: this.deployment() };
+    return {
+      signal,
+      binding: { audiomuseUrl: url, server, navidromeUrl: this.navidromeUrl, release },
+    };
   }
 
   /**
@@ -160,7 +161,7 @@ export class AudioMuse {
       });
     return parsed.data
       .sort((a, b) => a.distance - b.distance)
-      .map((row) => candidate(row, row.distance));
+      .map((row) => toCandidate(row, row.distance));
   }
 
   /**
@@ -185,7 +186,7 @@ export class AudioMuse {
       );
     return parsed.data.results
       .sort((a, b) => b.similarity - a.similarity)
-      .map((row) => candidate(row, row.similarity));
+      .map((row) => toCandidate(row, row.similarity));
   }
 
   /**
@@ -230,12 +231,10 @@ export class AudioMuse {
     }
   }
 
+  /** Checks the deployment as {@link connect} does; `binding` is the live calibration binding. */
   async checkConnection() {
-    const config = this.configured();
-    const signal = AbortSignal.timeout(config.budgetMs);
-    const version = await this.supportedVersion(signal);
-    await this.verifyServer(signal);
-    return { connected: true, version };
+    const { binding } = await this.connect();
+    return { connected: true, version: binding.release, binding };
   }
 
   /** The deployment's release, rejected unless it is a supported minor release. */
