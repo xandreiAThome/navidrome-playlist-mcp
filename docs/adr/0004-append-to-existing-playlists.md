@@ -16,9 +16,10 @@ confirmation is configured and no separate human confirmation required by defaul
 
 An update binds to a single playlist ID. Ambiguous names must be resolved before
 preparing changes; deletion or loss of access stops the update without creating
-a replacement. Recommendation additions exclude target track IDs, supplied
-reference IDs, and IDs already selected for addition, retaining the established
-alternate-recording filters. Recommendation counts refer to new recommendations;
+a replacement. Recommendation additions avoid the target's tracks, the supplied
+references, and the additions already kept, including their alternate recordings;
+[what a recommendation avoids](../discovery.md#what-a-recommendation-avoids) is the
+authoritative rule for both draft kinds. Recommendation counts refer to new recommendations;
 the default is one per distinct reference track, capped at 20. A quality-limited
 shortfall is reported rather than filled with unsuitable tracks.
 
@@ -38,9 +39,11 @@ An update draft keeps its target snapshot, proposed additions, and editable
 references separate. Successful application is recorded once: repeated apply
 requests return the recorded result, while an intentional further append requires
 a new update draft. Refreshing after a conflict preserves explicit requested-song
-occurrences and reruns recommendation exclusions against the latest target.
-Recommendations newly present in the target are removed from additions with an
-explanation, including retained recommendations; refresh does not silently
+occurrences and removes from additions, with an explanation, only recommendations
+now exactly in the latest target, including retained recommendations. It does not
+recheck alternate recordings, which
+[what a recommendation avoids](../discovery.md#what-a-recommendation-avoids) applies
+only when recommending; refresh does not silently
 generate replacements and always requires a new preview.
 
 Recovery can explicitly accept a verified intended result, or authorize another

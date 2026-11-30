@@ -33,7 +33,7 @@ const tools: { name: ToolName; readOnly: boolean; description: string }[] = [
     name: 'expand_playlist_update',
     readOnly: false,
     description:
-      'Generate balanced additional recommendations using only reference-only songs. Excludes target, references and selected additions. Regenerate protects retained recommendations; add_more adds another batch. Stable requestKey makes retries idempotent. Shortages are valid outcomes; failures preserve source.',
+      'Generate balanced additional recommendations using only reference-only songs. Excludes target, references and kept additions, and their alternate recordings unless allowAlternateVersions. Regenerate protects retained recommendations; add_more adds another batch. Stable requestKey makes retries idempotent. Shortages are valid outcomes; failures preserve source.',
   },
   {
     name: 'apply_playlist_update',
@@ -63,7 +63,7 @@ const tools: { name: ToolName; readOnly: boolean; description: string }[] = [
     name: 'expand_playlist_draft',
     readOnly: false,
     description:
-      'Expand a fully resolved draft with balanced recommendations. Choose regenerate to replace unretained additions or add_more for another batch. Reuse requestKey with identical input for transport retries. Failures preserve the source revision.',
+      'Expand a fully resolved draft with balanced recommendations. Choose regenerate to replace unretained additions or add_more for another batch. Excludes kept entries and references, and their alternate recordings unless allowAlternateVersions. Reuse requestKey with identical input for transport retries. Failures preserve the source revision.',
   },
   {
     name: 'find_similar_tracks',

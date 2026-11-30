@@ -36,10 +36,14 @@ A track AudioMuse suggests for a reference track, listening description, or cali
 _Avoid_: Candidate match, Recommended track
 
 **Playlist expansion**:
-Adding recommended tracks to a playlist draft based on a supplied song list.
+Adding recommended tracks to a playlist draft or update draft, guided by its reference tracks.
 
 **Reference track**:
 A distinct library track chosen to guide recommendations by its sound; it need not be included in the destination playlist. Supplied songs establish the initial reference tracks; retaining a recommendation does not itself make it a reference track.
+
+**Alternate recording**:
+A different library track of a song already present, by the same artist — such as a live, remastered, or radio-edit version. Similar titles alone do not establish one.
+_Avoid_: Duplicate, version
 
 **Retained recommendation**:
 A recommended track the user explicitly chose to keep in a playlist draft. It is protected from replacement when recommendations are regenerated.

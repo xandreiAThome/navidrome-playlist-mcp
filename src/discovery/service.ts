@@ -13,6 +13,15 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { ToolData } from '../tools/outputs.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from '../playlists/editing.ts';
+import { draftEntryLimit } from '../playlists/records/drafts.ts';
+import type {
+  Draft,
+  DraftKind,
+  DraftOfKind,
+  Entry,
+  PlaylistDraft,
+  UpdateState,
+} from '../playlists/records/drafts.ts';
 import type { AudioMuse, RecommendationCandidate } from './adapters/audiomuse.ts';
 import {
   calibrationChanges,
@@ -46,6 +55,104 @@ const missingCalibration = (scale: CalibrationScale) =>
 const unratedProbe: Record<CalibrationScale, string> = {
   similarity: 'find_similar_tracks for another library track',
   description: 'discover_tracks for another listening description',
+};
+/** The default expansion target is one recommendation per distinct reference, capped here (ADR 0004). */
+const defaultTargetCap = 20;
+
+/** Both expansion tools share one input schema. */
+type ExpansionInput = ToolInput<'expand_playlist_draft'> | ToolInput<'expand_playlist_update'>;
+/** What one draft kind supplies to playlist expansion. */
+type ExpansionBasis = {
+  references: Track[];
+  /** Tracks the resulting playlist will contain beyond the draft's kept entries. */
+  contained: Track[];
+  defaultTarget: number;
+};
+
+/**
+ * A playlist draft expands from its explicit reference tracks, or else every
+ * supplied selection, and targets one recommendation per distinct supplied selection.
+ */
+const playlistExpansion = (source: PlaylistDraft): ExpansionBasis => {
+  const supplied = source.entries
+    .filter((entry) => !entry.recommendation && entry.track && !entry.omit)
+    .map((entry) => entry.track!);
+  const referenceIds = source.referenceTrackIds ?? [...new Set(supplied.map((track) => track.id))];
+  if (!referenceIds.length)
+    throw new Problem(
+      'invalid_input',
+      'Choose at least one selected reference track before expansion.',
+    );
+  const selected = new Map(
+    source.entries
+      .filter((entry) => entry.track && !entry.omit)
+      .map((entry) => [entry.track!.id, entry.track!]),
+  );
+  const references = referenceIds.map((id) => {
+    const track = selected.get(id);
+    if (!track)
+      throw new Problem('invalid_input', 'Every reference track must be selected in the draft.', {
+        trackId: id,
+      });
+    return track;
+  });
+  return {
+    references,
+    contained: [],
+    defaultTarget: Math.min(defaultTargetCap, new Set(supplied.map((track) => track.id)).size),
+  };
+};
+
+/**
+ * An update draft expands from its separate references, targets one recommendation
+ * per distinct reference track (ADR 0004), and avoids the target playlist's tracks.
+ */
+const updateExpansion = (update: UpdateState): ExpansionBasis => {
+  const references = [
+    ...new Map(
+      update.references.filter((e) => !e.omit && e.track).map((e) => [e.track!.id, e.track!]),
+    ).values(),
+  ];
+  if (!references.length)
+    throw new Problem('invalid_input', 'Supply at least one resolved reference.');
+  return {
+    references,
+    contained: update.target.tracks,
+    defaultTarget: Math.min(defaultTargetCap, references.length),
+  };
+};
+
+/** Everything playlist expansion does differently for one draft kind. */
+type ExpansionKind<K extends DraftKind> = {
+  /** Keeps the two tools' fingerprints apart, so a request key never matches across them. */
+  fingerprintPrefix: string;
+  /** The requested songs that must be resolved or omitted before expansion. */
+  requested: (source: DraftOfKind<K>) => Entry[];
+  basis: (source: DraftOfKind<K>) => ExpansionBasis;
+  /** The kind's own fields of the expanded revision. */
+  revisionFields: (
+    source: DraftOfKind<K>,
+    shortfall: number,
+    warnings: string[],
+  ) => Pick<Draft, 'referenceTrackIds' | 'update'>;
+};
+
+const expansionKinds: { [K in DraftKind]: ExpansionKind<K> } = {
+  playlist: {
+    fingerprintPrefix: '',
+    requested: (source) => source.entries,
+    basis: playlistExpansion,
+    revisionFields: (source) =>
+      source.referenceTrackIds ? { referenceTrackIds: source.referenceTrackIds } : {},
+  },
+  update: {
+    fingerprintPrefix: 'update:',
+    requested: (source) => [...source.entries, ...source.update.references],
+    basis: (source) => updateExpansion(source.update),
+    revisionFields: (source, shortfall, warnings) => ({
+      update: { ...source.update, shortfall, warnings },
+    }),
+  },
 };
 
 export class Discovery {
@@ -198,15 +305,26 @@ export class Discovery {
     };
   }
 
-  private async recommend(
-    references: Track[],
-    count: number,
-    excluded: Set<string>,
-    originals: Track[],
-    allowAlternates: boolean,
-    signal: AbortSignal,
-    maxDistance: number,
-  ): Promise<DiscoveryResult> {
+  /**
+   * Recommends up to `count` tracks similar to the references. A recommendation is
+   * never a track in `avoid` and, unless alternates are allowed, never an alternate
+   * recording of one; a same-title track by another artist is kept but flagged.
+   */
+  private async recommend({
+    references,
+    count,
+    avoid,
+    allowAlternates,
+    signal,
+    maxDistance,
+  }: {
+    references: Track[];
+    count: number;
+    avoid: Track[];
+    allowAlternates: boolean;
+    signal: AbortSignal;
+    maxDistance: number;
+  }): Promise<DiscoveryResult> {
     const limit = Math.min(perReferenceLimit, Math.floor(perExpansionLimit / references.length));
     const queues: RecommendationCandidate[][] = [];
     // Sequential requests deliberately bound concurrency; all work shares one deadline.
@@ -214,7 +332,7 @@ export class Discovery {
       queues.push(await this.audiomuse.similarTo(reference.id, limit, signal));
     const candidateLimitReached = queues.some((candidates) => candidates.length === limit);
     const recommendations: RecommendedTrack[] = [];
-    const seen = new Set(excluded);
+    const seen = new Set(avoid.map((track) => track.id));
     while (recommendations.length < count) {
       let added = false;
       for (const [index, queue] of queues.entries()) {
@@ -226,10 +344,10 @@ export class Discovery {
           )
             continue;
           const base = recordingTitle(candidate.title);
-          const sameTitle = originals.filter((original) => recordingTitle(original.title) === base);
+          const sameTitle = avoid.filter((track) => recordingTitle(track.title) === base);
           if (
             !allowAlternates &&
-            sameTitle.some((original) => normalize(original.artist) === normalize(candidate.artist))
+            sameTitle.some((track) => normalize(track.artist) === normalize(candidate.artist))
           )
             continue;
           const selected = await this.validate(
@@ -258,65 +376,63 @@ export class Discovery {
   }
 
   async expand(input: ToolInput<'expand_playlist_draft'>): Promise<ExpansionResult> {
-    const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    return this.expandDraft('playlist', input);
+  }
+
+  async expandUpdate(input: ToolInput<'expand_playlist_update'>): Promise<ExpansionResult> {
+    return this.expandDraft('update', input);
+  }
+
+  /**
+   * Playlist expansion for either draft kind: adds recommendations guided by the
+   * kind's reference tracks, avoiding every track the resulting playlist will
+   * contain (docs/discovery.md). What differs by kind lives in `expansionKinds`.
+   */
+  private async expandDraft<K extends DraftKind>(
+    kind: K,
+    input: ExpansionInput,
+  ): Promise<ExpansionResult> {
+    const rules = expansionKinds[kind];
+    const fingerprint = createHash('sha256')
+      .update(rules.fingerprintPrefix + JSON.stringify(input))
+      .digest('hex');
     const previous = this.storage.expansionReceipt(input.requestKey, fingerprint);
     if (previous) return previous;
-    const source = this.drafts.current('playlist', input.draftId, input.revision);
-    if (source.entries.some((entry) => !entry.omit && !entry.track))
-      throw new Problem(
-        'unresolved_songs',
-        'Resolve or explicitly omit every supplied song before expansion.',
-      );
-    const originals = source.entries
-      .filter((entry) => !entry.recommendation && entry.track && !entry.omit)
-      .map((entry) => entry.track!);
-    const referenceIds = source.referenceTrackIds ?? [
-      ...new Set(originals.map((track) => track.id)),
-    ];
-    if (!referenceIds.length)
-      throw new Problem(
-        'invalid_input',
-        'Choose at least one selected reference track before expansion.',
-      );
-    const selected = new Map(
-      source.entries
-        .filter((entry) => entry.track && !entry.omit)
-        .map((entry) => [entry.track!.id, entry.track!]),
-    );
-    const references = referenceIds.map((id) => {
-      const track = selected.get(id);
-      if (!track)
-        throw new Problem('invalid_input', 'Every reference track must be selected in the draft.', {
-          trackId: id,
-        });
-      return track;
-    });
-    const target = input.count ?? Math.min(20, new Set(originals.map((track) => track.id)).size);
+    const source = this.drafts.current(kind, input.draftId, input.revision);
+    if (rules.requested(source).some((e) => !e.omit && !e.track))
+      throw new Problem('unresolved_songs', 'Resolve or omit every song before expansion.');
+    const { references, contained, defaultTarget } = rules.basis(source);
+    // Add more keeps every entry; regenerate drops recommendations that were not retained.
     const base =
       input.mode === 'add_more'
         ? source.entries
-        : source.entries.filter((entry) => !entry.recommendation || entry.recommendation.retained);
-    const capacity = Math.max(0, 500 - base.length);
+        : source.entries.filter((e) => !e.recommendation || e.recommendation.retained);
+    const target = input.count ?? defaultTarget;
+    const capacity = Math.max(0, draftEntryLimit - base.length);
     const { signal, cutoff } = await this.start('similarity');
-    const result = await this.recommend(
+    const result = await this.recommend({
       references,
-      Math.min(target, capacity),
-      new Set(base.flatMap((entry) => (entry.track ? [entry.track.id] : []))),
-      originals,
-      input.allowAlternateVersions,
+      count: Math.min(target, capacity),
+      avoid: [
+        ...contained,
+        ...references,
+        ...base.flatMap((e) => (e.track && !e.omit ? [e.track] : [])),
+      ],
+      allowAlternates: input.allowAlternateVersions,
       signal,
-      cutoff,
-    );
+      maxDistance: cutoff,
+    });
     if (signal.aborted)
       throw new Problem(
         'discovery_timeout',
         'The overall discovery time budget was exhausted; the draft is unchanged.',
       );
+    const shortfall = target - result.recommendations.length;
     return this.storage.saveExpansion(
       {
         name: source.name,
         visibility: source.visibility,
-        ...(source.referenceTrackIds ? { referenceTrackIds: source.referenceTrackIds } : {}),
+        ...rules.revisionFields(source, shortfall, result.warnings),
         entries: [
           ...base,
           ...result.recommendations.map(({ track, recommendation }) => ({
@@ -337,80 +453,7 @@ export class Discovery {
       {
         target,
         added: result.recommendations.length,
-        shortfall: target - result.recommendations.length,
-        capacityLimited: target > capacity,
-        candidateLimitReached: result.candidateLimitReached,
-        warnings: result.warnings,
-      },
-    );
-  }
-
-  async expandUpdate(input: ToolInput<'expand_playlist_update'>): Promise<ExpansionResult> {
-    const fingerprint = createHash('sha256')
-      .update('update:' + JSON.stringify(input))
-      .digest('hex');
-    const previous = this.storage.expansionReceipt(input.requestKey, fingerprint);
-    if (previous) return previous;
-    const source = this.drafts.current('update', input.draftId, input.revision);
-    if ([...source.entries, ...source.update.references].some((e) => !e.omit && !e.track))
-      throw new Problem('unresolved_songs', 'Resolve or omit additions and reference-only songs.');
-    const references = [
-      ...new Map(
-        source.update.references
-          .filter((e) => !e.omit && e.track)
-          .map((e) => [e.track!.id, e.track!]),
-      ).values(),
-    ];
-    if (!references.length)
-      throw new Problem('invalid_input', 'Supply at least one resolved reference.');
-    const base =
-      input.mode === 'add_more'
-        ? source.entries
-        : source.entries.filter((e) => !e.recommendation || e.recommendation.retained);
-    const target = input.count ?? Math.min(20, references.length);
-    const capacity = Math.max(0, 500 - base.length);
-    const { signal, cutoff } = await this.start('similarity');
-    const result = await this.recommend(
-      references,
-      Math.min(target, capacity),
-      new Set([
-        ...source.update.target.tracks.map((t) => t.id),
-        ...references.map((t) => t.id),
-        ...base.flatMap((e) => (e.track && !e.omit ? [e.track.id] : [])),
-      ]),
-      [...references, ...base.flatMap((e) => (e.track && !e.omit ? [e.track] : []))],
-      input.allowAlternateVersions,
-      signal,
-      cutoff,
-    );
-    if (signal.aborted)
-      throw new Problem('discovery_timeout', 'Discovery deadline exhausted; draft unchanged.');
-    return this.storage.saveExpansion(
-      {
-        name: source.name,
-        visibility: source.visibility,
-        update: {
-          ...source.update,
-          shortfall: target - result.recommendations.length,
-          warnings: result.warnings,
-        },
-        entries: [
-          ...base,
-          ...result.recommendations.map(({ track, recommendation }) => ({
-            request: { title: track.title, artist: track.artist },
-            track,
-            recommendation,
-          })),
-        ],
-      },
-      source.id,
-      source.revision,
-      input.requestKey,
-      fingerprint,
-      {
-        target,
-        added: result.recommendations.length,
-        shortfall: target - result.recommendations.length,
+        shortfall,
         capacityLimited: target > capacity,
         candidateLimitReached: result.candidateLimitReached,
         warnings: result.warnings,
@@ -425,15 +468,14 @@ export class Discovery {
   ): Promise<DiscoveryResult> {
     const { signal, cutoff } = await this.start('similarity');
     const reference = await this.navidrome.getSong(trackId, signal);
-    return this.recommend(
-      [reference],
+    return this.recommend({
+      references: [reference],
       count,
-      new Set([trackId]),
-      [reference],
-      allowAlternateVersions,
+      avoid: [reference],
+      allowAlternates: allowAlternateVersions,
       signal,
-      cutoff,
-    );
+      maxDistance: cutoff,
+    });
   }
 
   async describe(description: string, count: number): Promise<DiscoveryResult> {
