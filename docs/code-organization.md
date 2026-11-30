@@ -66,6 +66,7 @@ src/playlists/
   editing.ts             edit and review playlist drafts
   publication.ts         publish a draft as a new playlist
   updates.ts             append to and reconcile an existing playlist
+  journal.ts             claim operations and dispatch remote requests under a claim
   records/
     drafts.ts            draft revisions, entries, update state
     operations.ts        publish and update operation journals
@@ -163,7 +164,9 @@ composition root wires them together.
 - **Adapters** (`navidrome/`, `discovery/adapters/`) own HTTP mechanics and
   validate upstream responses. They do not decide whether a write is
   authorized.
-- **Storage** (`database/`) owns SQL, transactions, and work claims.
+- **Storage** (`database/`) owns SQL, transactions, and the claim rows the journal uses.
+  The one exception: `playlists/journal.ts` composes its claim transactions
+  through `Storage.transaction`.
 - **Rules** (`playlists/rules/`, `discovery/rules/`) stay free of I/O.
 - **Records** (`*/records/`) hold schemas and types, with no behavior beyond
   validation.

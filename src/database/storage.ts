@@ -15,7 +15,11 @@ import { expansionResultSchema } from '../discovery/records/results.ts';
 import type { ExpansionResult } from '../discovery/records/results.ts';
 import { draftSchema } from '../playlists/records/drafts.ts';
 import type { Draft } from '../playlists/records/drafts.ts';
-import { operationSchema, updateOperationSchema } from '../playlists/records/operations.ts';
+import {
+  closedUpdateStatuses,
+  operationSchema,
+  updateOperationSchema,
+} from '../playlists/records/operations.ts';
 import type { Operation, UpdateOperation } from '../playlists/records/operations.ts';
 import { Problem } from '../problem.ts';
 import { releaseMinor } from '../discovery/adapters/audiomuse-release.ts';
@@ -42,6 +46,37 @@ function operationValues(operation: Operation) {
     playlistId: operation.playlistId ?? null,
     recoveryVersion: operation.recoveryVersion,
   };
+}
+
+export type OperationKind = 'publish' | 'update';
+export type JournalOperation = Operation | UpdateOperation;
+export type OperationOfKind<K extends OperationKind> = K extends 'publish'
+  ? Operation
+  : UpdateOperation;
+export type StoredOperation<K extends OperationKind> = {
+  operation: OperationOfKind<K>;
+  owner: string | null;
+  leaseUntil: number;
+};
+
+const isUpdate = (operation: JournalOperation): operation is UpdateOperation => 'kind' in operation;
+
+/** The columns an operation's journal row keeps: its payload, plus publish state columns. */
+function journalValues(operation: JournalOperation) {
+  return isUpdate(operation) ? { payload: JSON.stringify(operation) } : operationValues(operation);
+}
+
+function journalTable(kind: OperationKind) {
+  return kind === 'publish' ? operations : updateOperations;
+}
+
+function parseOperation<K extends OperationKind>(kind: K, payload: string): OperationOfKind<K> {
+  // The conditional return type cannot narrow on `kind`; each branch parses its own schema.
+  if (kind === 'update')
+    return updateOperationSchema.parse(JSON.parse(payload)) as OperationOfKind<K>;
+  const snapshot = operationSchema.safeParse(JSON.parse(payload));
+  if (!snapshot.success) throw new Error('Invalid stored operation snapshot.');
+  return snapshot.data as OperationOfKind<K>;
 }
 
 function calibrationValue(row: typeof calibrations.$inferSelect): Calibration {
@@ -105,7 +140,8 @@ export class Storage {
   close() {
     this.connection.close();
   }
-  private transaction<T>(action: () => T): T {
+  /** Runs `action` in one immediate transaction. */
+  transaction<T>(action: () => T): T {
     return this.connection.transaction(action).immediate();
   }
 
@@ -352,155 +388,139 @@ export class Storage {
     });
   }
 
-  getUpdateOperation(id: string): UpdateOperation {
-    const row = this.db.select().from(updateOperations).where(eq(updateOperations.id, id)).get();
-    if (!row) throw new Problem('not_found', 'Update operation was not found.');
-    return updateOperationSchema.parse(JSON.parse(row.payload));
-  }
+  // Operation journal claims. Publish and update operations keep separate tables
+  // but share these primitives; `playlists/journal.ts` orders them.
 
-  updateForDraft(id: string) {
+  /** The stored operation with its claim, by operation ID or by draft. */
+  findOperation<K extends OperationKind>(
+    kind: K,
+    by: { id: string } | { draftId: string },
+  ): StoredOperation<K> | undefined {
+    const table = journalTable(kind);
     const row = this.db
-      .select()
-      .from(updateOperations)
-      .where(eq(updateOperations.draftId, id))
+      .select({ payload: table.payload, owner: table.owner, leaseUntil: table.leaseUntil })
+      .from(table)
+      .where('id' in by ? eq(table.id, by.id) : eq(table.draftId, by.draftId))
       .get();
-    return row ? this.getUpdateOperation(row.id) : undefined;
+    if (!row) return undefined;
+    return {
+      operation: parseOperation(kind, row.payload),
+      owner: row.owner,
+      leaseUntil: row.leaseUntil,
+    };
   }
 
-  claimUpdate(operation: UpdateOperation, leaseMs: number) {
-    return this.transaction(() => {
-      this.checkOperationKey(operation.operationKey, operation.draftId, operation.revision);
-      this.rememberOperationKey(operation.operationKey, operation.draftId, operation.revision);
-      const previous = this.updateForDraft(operation.draftId);
-      if (previous) return { operation: previous };
-      const source = this.getDraft(operation.draftId);
-      if (source.revision !== operation.revision)
-        throw new Problem('stale_revision', 'Reload the update.');
-      if (source.locked) throw new Problem('draft_locked', 'This draft is locked.');
-      if (!source.previewed) throw new Problem('preview_required', 'Preview the update.');
-      const blocked = this.db
-        .select()
-        .from(updateOperations)
-        .where(
-          and(
-            eq(updateOperations.targetId, operation.target.id),
-            eq(updateOperations.blocked, true),
-          ),
-        )
-        .get();
-      if (blocked)
-        throw new Problem('operation_busy', 'Reconcile the active operation for this target.');
-      const token = randomUUID();
+  /** Records a new operation claimed by `owner`. */
+  insertOperation(operation: JournalOperation, owner: string, leaseUntil: number) {
+    if (isUpdate(operation))
       this.db
         .insert(updateOperations)
         .values({
           id: operation.id,
-          draftId: source.id,
+          draftId: operation.draftId,
           targetId: operation.target.id,
           payload: JSON.stringify(operation),
-          owner: token,
-          leaseUntil: Date.now() + leaseMs,
+          owner,
+          leaseUntil,
         })
         .run();
-      this.db.update(drafts).set({ locked: true }).where(eq(drafts.id, source.id)).run();
-      return { operation, token };
-    });
-  }
-
-  claimUpdateRecovery(id: string, version: number, leaseMs: number) {
-    return this.transaction(() => {
-      const operation = this.getUpdateOperation(id);
-      if (['succeeded', 'reconciled', 'no_changes'].includes(operation.status))
-        throw new Problem('invalid_recovery', 'This operation is closed.');
-      if (operation.recoveryVersion !== version)
-        throw new Problem('stale_recovery', 'Reload recovery state.');
-      const row = this.db.select().from(updateOperations).where(eq(updateOperations.id, id)).get()!;
-      if (row.owner && row.leaseUntil > Date.now())
-        throw new Problem('operation_busy', 'The worker is still active.');
-      const token = randomUUID();
+    else
       this.db
-        .update(updateOperations)
-        .set({ owner: token, leaseUntil: Date.now() + leaseMs })
-        .where(eq(updateOperations.id, id))
+        .insert(operations)
+        .values({
+          id: operation.id,
+          draftId: operation.draftId,
+          requestKey: operation.operationKey,
+          ...operationValues(operation),
+          owner,
+          leaseUntil,
+        })
         .run();
-      return { operation, token };
-    });
   }
 
-  cancelUndispatchedUpdate(id: string, token: string) {
-    this.transaction(() => {
-      const operation = this.getUpdateOperation(id);
-      const result = this.db
-        .delete(updateOperations)
-        .where(and(eq(updateOperations.id, id), eq(updateOperations.owner, token)))
-        .run();
-      if (!result.changes)
-        throw new Problem('operation_busy', 'Another worker owns this operation.');
-      this.db.update(drafts).set({ locked: false }).where(eq(drafts.id, operation.draftId)).run();
-    });
-  }
-
-  checkpointUpdate(operation: UpdateOperation, token: string) {
-    const result = this.db
-      .update(updateOperations)
-      .set({ payload: JSON.stringify(operation) })
-      .where(and(eq(updateOperations.id, operation.id), eq(updateOperations.owner, token)))
-      .run();
-    if (!result.changes) throw new Problem('operation_busy', 'Another worker owns recovery.');
-  }
-
-  finishUpdate(operation: UpdateOperation, token: string, closed: boolean) {
-    const result = this.db
-      .update(updateOperations)
-      .set({
-        payload: JSON.stringify(operation),
-        owner: null,
-        leaseUntil: 0,
-        blocked: !closed,
-      })
-      .where(and(eq(updateOperations.id, operation.id), eq(updateOperations.owner, token)))
-      .run();
-    if (!result.changes) throw new Problem('operation_busy', 'Another worker owns recovery.');
-    return operation;
-  }
-
-  operationForDraft(id: string): Operation | undefined {
-    const row = this.db
-      .select({ id: operations.id })
-      .from(operations)
-      .where(eq(operations.draftId, id))
-      .get();
-    return row ? this.getOperation(row.id) : undefined;
-  }
-
-  getOperation(id: string): Operation {
-    let row = this.db.select().from(operations).where(eq(operations.id, id)).get();
-    if (!row) throw new Problem('not_found', 'Publish operation was not found.');
-    if (row.owner && row.leaseUntil <= Date.now()) {
-      const snapshot = operationSchema.safeParse(JSON.parse(row.payload));
-      if (!snapshot.success) throw new Error('Invalid stored operation snapshot.');
-      const operation: Operation = {
-        ...snapshot.data,
-        status: row.playlistId ? 'incomplete' : 'unknown_outcome',
-        details: { reason: 'worker_lease_expired' },
-      };
-      // Compare both lease and owner so a stale reader cannot release a renewed worker.
+  /** Claims an unowned operation for `owner`; false when another worker holds it. */
+  takeClaim(kind: OperationKind, id: string, owner: string, leaseUntil: number): boolean {
+    const table = journalTable(kind);
+    return (
       this.db
-        .update(operations)
-        .set({ ...operationValues(operation), owner: null, leaseUntil: 0 })
-        .where(
-          and(
-            eq(operations.id, id),
-            eq(operations.owner, row.owner),
-            eq(operations.leaseUntil, row.leaseUntil),
-          ),
-        )
-        .run();
-      row = this.db.select().from(operations).where(eq(operations.id, id)).get()!;
-    }
-    const snapshot = operationSchema.safeParse(JSON.parse(row.payload));
-    if (!snapshot.success) throw new Error('Invalid stored operation snapshot.');
-    return snapshot.data;
+        .update(table)
+        .set({ owner, leaseUntil })
+        .where(and(eq(table.id, id), isNull(table.owner)))
+        .run().changes > 0
+    );
+  }
+
+  /** Extends `owner`'s lease in one write; false when `owner` no longer holds it. */
+  renewClaim(kind: OperationKind, id: string, owner: string, leaseUntil: number): boolean {
+    const table = journalTable(kind);
+    return (
+      this.db
+        .update(table)
+        .set({ leaseUntil })
+        .where(and(eq(table.id, id), eq(table.owner, owner)))
+        .run().changes > 0
+    );
+  }
+
+  /**
+   * Stores `owner`'s progress, keeping the claim or releasing it. A released
+   * update operation keeps its target blocked unless its status is closed.
+   */
+  saveClaimed(operation: JournalOperation, owner: string, release = false): boolean {
+    const table = journalTable(isUpdate(operation) ? 'update' : 'publish');
+    const claim = release ? { owner: null, leaseUntil: 0 } : {};
+    const blocked =
+      isUpdate(operation) && release
+        ? { blocked: !closedUpdateStatuses.includes(operation.status) }
+        : {};
+    return (
+      this.db
+        .update(table)
+        .set({ ...journalValues(operation), ...blocked, ...claim })
+        .where(and(eq(table.id, operation.id), eq(table.owner, owner)))
+        .run().changes > 0
+    );
+  }
+
+  /**
+   * Releases a lapsed claim, recording `operation`. Comparing both owner and lease
+   * keeps a stale reader from releasing a worker that has since renewed.
+   */
+  expireClaim(operation: JournalOperation, owner: string, leaseUntil: number) {
+    const table = journalTable(isUpdate(operation) ? 'update' : 'publish');
+    this.db
+      .update(table)
+      .set({ ...journalValues(operation), owner: null, leaseUntil: 0 })
+      .where(
+        and(eq(table.id, operation.id), eq(table.owner, owner), eq(table.leaseUntil, leaseUntil)),
+      )
+      .run();
+  }
+
+  /** Forgets an operation `owner` never dispatched; false when it no longer holds it. */
+  deleteOperation(kind: OperationKind, id: string, owner: string): boolean {
+    const table = journalTable(kind);
+    return (
+      this.db
+        .delete(table)
+        .where(and(eq(table.id, id), eq(table.owner, owner)))
+        .run().changes > 0
+    );
+  }
+
+  lockDraft(id: string, locked: boolean) {
+    this.db.update(drafts).set({ locked }).where(eq(drafts.id, id)).run();
+  }
+
+  /** Whether an unreconciled update operation blocks writes to this target. */
+  targetBlocked(targetId: string): boolean {
+    return Boolean(
+      this.db
+        .select({ id: updateOperations.id })
+        .from(updateOperations)
+        .where(and(eq(updateOperations.targetId, targetId), eq(updateOperations.blocked, true)))
+        .get(),
+    );
   }
 
   checkOperationKey(key: string, draftId: string, revision: number) {
@@ -519,104 +539,5 @@ export class Storage {
       .onConflictDoNothing()
       .run();
     this.checkOperationKey(key, draftId, revision);
-  }
-
-  claimPublish(
-    id: string,
-    revision: number,
-    key: string,
-    leaseMs: number,
-  ): { operation: Operation; token?: string } {
-    return this.transaction(() => {
-      this.checkOperationKey(key, id, revision);
-      const previous = this.operationForDraft(id);
-      if (previous) {
-        this.rememberOperationKey(key, id, revision);
-        return { operation: previous };
-      }
-      const draft = this.getDraft(id);
-      if (draft.revision !== revision)
-        throw new Problem('stale_revision', 'Publish the current draft revision.');
-      if (!draft.previewed)
-        throw new Problem('preview_required', 'Preview this draft revision before publishing.');
-      const operation: Operation = {
-        id: randomUUID(),
-        draftId: id,
-        revision,
-        operationKey: key,
-        status: 'creating',
-        phase: 'create',
-        recoveryVersion: 0,
-        recovery: [],
-      };
-      const token = randomUUID();
-      this.db.update(drafts).set({ locked: true }).where(eq(drafts.id, id)).run();
-      this.db
-        .insert(operations)
-        .values({
-          id: operation.id,
-          draftId: id,
-          requestKey: key,
-          ...operationValues(operation),
-          owner: token,
-          leaseUntil: Date.now() + leaseMs,
-        })
-        .run();
-      this.rememberOperationKey(key, id, revision);
-      return { operation, token };
-    });
-  }
-
-  updateOperation(
-    operation: Operation,
-    token: string,
-    leaseMs: number,
-    release = false,
-  ): Operation {
-    const result = this.db
-      .update(operations)
-      .set({
-        ...operationValues(operation),
-        owner: release ? null : token,
-        leaseUntil: release ? 0 : Date.now() + leaseMs,
-      })
-      .where(and(eq(operations.id, operation.id), eq(operations.owner, token)))
-      .run();
-    if (!result.changes)
-      throw new Problem(
-        'operation_busy',
-        'Another process owns this operation; reload its status.',
-      );
-    return operation;
-  }
-
-  claimRecovery(
-    id: string,
-    expectedStatus: Operation['status'],
-    expectedVersion: number,
-    leaseMs: number,
-  ): { operation: Operation; token: string } {
-    return this.transaction(() => {
-      const operation = this.getOperation(id);
-      if (operation.status !== expectedStatus)
-        throw new Problem('operation_changed', 'Reload the operation before recovery.');
-      if (operation.recoveryVersion !== expectedVersion)
-        throw new Problem(
-          'stale_recovery',
-          'Reload the current recovery version before making a decision.',
-        );
-      const token = randomUUID();
-      const result = this.db
-        .update(operations)
-        .set({ owner: token, leaseUntil: Date.now() + leaseMs })
-        .where(and(eq(operations.id, id), isNull(operations.owner)))
-        .run();
-      if (!result.changes)
-        throw new Problem(
-          'operation_busy',
-          'This operation still has an active worker; try again later.',
-        );
-      return { operation, token };
-    });
   }
 }

@@ -45,6 +45,8 @@ export async function navidromeFixture() {
     denyAppend: false,
     onAppend: undefined as (() => void | Promise<void>) | undefined,
     onGetSong: undefined as (() => void | Promise<void>) | undefined,
+    /** Runs before the fixture handles any authenticated request, named by its endpoint. */
+    onRequest: undefined as ((endpoint: string) => void | Promise<void>) | undefined,
     delayAppendMs: 0,
   };
   const server = createServer(async (req, res) => {
@@ -87,6 +89,7 @@ export async function navidromeFixture() {
       fail(40);
       return;
     }
+    await controls.onRequest?.(endpoint);
     if (controls.leakError) {
       fail();
       return;

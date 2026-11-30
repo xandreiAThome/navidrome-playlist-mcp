@@ -54,7 +54,7 @@ export class PlaylistService {
       copy_playlist_draft: (value) => drafts.copy(value),
       save_playlist_draft: (value) => drafts.save(value),
       publish_playlist: (value) => publication.publish(value),
-      get_operation: ({ operationId }) => storage.getOperation(operationId),
+      get_operation: ({ operationId }) => publication.get(operationId),
       reconcile_operation: (value) => publication.reconcile(value),
     };
   }
