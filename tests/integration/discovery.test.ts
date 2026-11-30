@@ -204,6 +204,69 @@ test('single-track similarity proves reference availability and reports ambiguou
   assert.deepEqual(failure.details, { trackId: 'studio', availability: 'unknown' });
 });
 
+test('similarity and description discovery report when AudioMuse returned a full page of recommendation candidates', async (t) => {
+  const remote = await navidromeFixture();
+  const audio = await audioMuseFixture();
+  audio.controls.navidromeUrl = remote.config.url;
+  t.onTestFinished(async () => {
+    await remote.close();
+    await audio.close();
+  });
+  const service = createApp({
+    ...remote.config,
+    audiomuse: {
+      url: audio.url,
+      token: 'secret-audiomuse-token',
+      server: 'navidrome',
+      budgetMs: 60000,
+    },
+  });
+  t.onTestFinished(() => service.close());
+  await calibrate(service);
+  // One library track that passes both cutoffs, then filler candidates that fail them.
+  const candidates = (total: number) => [
+    {
+      item_id: 'other',
+      title: 'Teardrop',
+      author: 'Massive Attack',
+      similarity: 0.9,
+      distance: 0.1,
+    },
+    ...Array.from({ length: total - 1 }, (_, i) => ({
+      item_id: `filler-${i}`,
+      title: `Filler ${i}`,
+      author: 'Nobody',
+      similarity: 0.1,
+      distance: 0.9,
+    })),
+  ];
+  type Found = { recommendations: { track: { id: string } }[]; candidateLimitReached: boolean };
+  for (const [total, reached] of [
+    [200, true],
+    [199, false],
+  ] as const) {
+    audio.controls.rows = candidates(total);
+    const similar = await ok<Found>(service, 'find_similar_tracks', {
+      trackId: 'studio',
+      count: 1,
+    });
+    assert.deepEqual(
+      similar.recommendations.map((r) => r.track.id),
+      ['other'],
+    );
+    assert.equal(similar.candidateLimitReached, reached, `similarity with ${total} candidates`);
+    const described = await ok<Found>(service, 'discover_tracks', {
+      description: 'quiet evening',
+      count: 1,
+    });
+    assert.deepEqual(
+      described.recommendations.map((r) => r.track.id),
+      ['other'],
+    );
+    assert.equal(described.candidateLimitReached, reached, `description with ${total} candidates`);
+  }
+});
+
 test('expansion balances distinct originals, preserves occurrences, and replays a successful request across restart', async (t) => {
   const remote = await navidromeFixture();
   const audio = await audioMuseFixture();
