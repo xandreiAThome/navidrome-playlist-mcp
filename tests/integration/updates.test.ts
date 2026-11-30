@@ -1002,3 +1002,76 @@ test('a timed-out append that executes later remains blocked across restart even
   ).toBe(operation.id);
   expect(remote.controls.appendRequests).toBe(1);
 });
+
+test('an apply that loses its claim while refusing a changed target still reports the change', async (t) => {
+  const { remote, app, ref } = await editableUpdate(t);
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const observer = createApp(remote.config);
+  t.onTestFinished(() => observer.close());
+  remote.controls.onRequest = async (endpoint) => {
+    // The apply's target read, after its claim.
+    if (endpoint !== 'getPlaylist') return;
+    remote.controls.onRequest = undefined;
+    remote.playlists[0]!.name = 'Renamed';
+    const operationId = (
+      await ok(observer, 'apply_playlist_update', { ...ref, operationKey: 'lost' })
+    ).id;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    await ok(observer, 'get_update_operation', { operationId });
+  };
+  const applied = await app.execute('apply_playlist_update', { ...ref, operationKey: 'lost' });
+  expect(applied.status).toBe('target_changed');
+  expect(remote.controls.appendRequests).toBe(0);
+});
+
+test('a recovery that loses its claim while refusing a mismatch still reports the mismatch', async (t) => {
+  const { remote, app, ref } = await editableUpdate(t);
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const observer = createApp(remote.config);
+  t.onTestFinished(() => observer.close());
+  remote.controls.dropBeforeAppend = true;
+  const operation = await ok(app, 'apply_playlist_update', { ...ref, operationKey: 'dropped' });
+  remote.controls.dropBeforeAppend = false;
+  remote.controls.onRequest = async (endpoint) => {
+    // The recovery's target read, after its claim.
+    if (endpoint !== 'getPlaylist') return;
+    remote.controls.onRequest = undefined;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    await ok(observer, 'get_update_operation', { operationId: operation.id });
+  };
+  const recovered = await app.execute('reconcile_playlist_update', {
+    operationId: operation.id,
+    recoveryKey: 'accept-unapplied',
+    expectedRecoveryVersion: 0,
+    action: 'accept_intended',
+    cannotStillExecute: true,
+    reason: 'Assumed the append applied.',
+  });
+  expect(recovered.status).toBe('adoption_mismatch');
+});
+
+test('a stale retry is refused before revalidating its additions', async (t) => {
+  const { remote, app, ref } = await editableUpdate(t);
+  remote.controls.dropBeforeAppend = true;
+  const operation = await ok(app, 'apply_playlist_update', { ...ref, operationKey: 'stale' });
+  remote.controls.dropBeforeAppend = false;
+  const requests: string[] = [];
+  remote.controls.onRequest = (endpoint) => {
+    requests.push(endpoint);
+  };
+  const result = await app.execute('reconcile_playlist_update', {
+    operationId: operation.id,
+    recoveryKey: 'stale-retry',
+    expectedRecoveryVersion: 1,
+    action: 'retry',
+    cannotStillExecute: true,
+    didNotApply: true,
+    reason: 'Prior request confirmed nonapplied.',
+  });
+  expect(result.status).toBe('stale_recovery');
+  expect(requests).toEqual([]);
+});

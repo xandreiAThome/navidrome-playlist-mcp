@@ -23,6 +23,21 @@ export function isOperationBusy(error: unknown) {
   return error instanceof Problem && error.code === 'operation_busy';
 }
 
+/**
+ * Rethrows `error` after releasing the claim it stopped. A claim that is already
+ * lost has nothing to release, so its `operation_busy` never masks `error`.
+ */
+export function releaseAfter(error: unknown, release: () => unknown): never {
+  if (!isOperationBusy(error)) {
+    try {
+      release();
+    } catch (releaseError) {
+      if (!isOperationBusy(releaseError)) throw releaseError;
+    }
+  }
+  throw error;
+}
+
 function busy() {
   return new Problem('operation_busy', 'Another worker owns this operation; reload its status.');
 }
@@ -36,11 +51,13 @@ export class Journal<K extends OperationKind> {
     private readonly expired: (operation: OperationOfKind<K>) => OperationOfKind<K>,
   ) {}
 
-  /** Reads an operation, recording an expired lease as its workflow defines. */
+  /**
+   * Reads an operation, recording an expired lease as its workflow defines. The
+   * read and the release share one transaction, so no other worker can renew or
+   * forget the operation between them.
+   */
   read(id: string): OperationOfKind<K> {
-    const stored = this.storage.findOperation(this.kind, { id });
-    if (!stored) throw new Problem('not_found', notFound[this.kind]);
-    return this.live(stored);
+    return this.storage.transaction(() => this.find(id));
   }
 
   /**
@@ -77,7 +94,7 @@ export class Journal<K extends OperationKind> {
    */
   recover(id: string, check: (operation: OperationOfKind<K>) => void): Claimed<K> {
     return this.storage.transaction(() => {
-      const operation = this.read(id);
+      const operation = this.find(id);
       check(operation);
       const owner = randomUUID();
       if (!this.storage.takeClaim(this.kind, id, owner, this.leaseUntil())) throw busy();
@@ -96,11 +113,22 @@ export class Journal<K extends OperationKind> {
     return operation;
   }
 
+  /** Reads an operation inside the caller's transaction. */
+  private find(id: string): OperationOfKind<K> {
+    const stored = this.storage.findOperation(this.kind, { id });
+    if (!stored) throw new Problem('not_found', notFound[this.kind]);
+    return this.live(stored);
+  }
+
+  /**
+   * Releases an expired lease. Callers run it in the transaction that read
+   * `stored`, so the release cannot miss a renewal and the row cannot vanish.
+   */
   private live(stored: StoredOperation<K>): OperationOfKind<K> {
     if (!stored.owner || stored.leaseUntil > Date.now()) return stored.operation;
-    this.storage.expireClaim(this.expired(stored.operation), stored.owner, stored.leaseUntil);
-    // Another worker may have renewed between the read and the release.
-    return this.storage.findOperation(this.kind, { id: stored.operation.id })!.operation;
+    const expired = this.expired(stored.operation);
+    this.storage.expireClaim(expired, stored.owner, stored.leaseUntil);
+    return expired;
   }
 
   private leaseUntil() {

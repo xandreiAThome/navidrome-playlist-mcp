@@ -878,3 +878,68 @@ test('search stops paging when the server repeats a page and reports the result 
   assert.deepEqual(result, { tracks: [remote.songs[0]], complete: false });
   assert.equal(remote.controls.searchRequests, 2);
 });
+
+test('an adoption that loses its claim while refusing a mismatch still reports the mismatch', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const observer = createApp(remote.config);
+  t.onTestFinished(() => observer.close());
+  t.onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  const draft = await ready(service);
+  remote.controls.dropCreateResponse = true;
+  const operation = await ok<Operation>(service, 'publish_playlist', {
+    draftId: draft.id,
+    revision: 1,
+    operationKey: 'uncertain',
+  });
+  remote.controls.dropCreateResponse = false;
+  remote.playlists[0]!.name = 'Someone else';
+  remote.controls.onRequest = async (endpoint) => {
+    // The adoption's playlist read, after its claim.
+    if (endpoint !== 'getPlaylist') return;
+    remote.controls.onRequest = undefined;
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    await ok<Operation>(observer, 'get_operation', { operationId: operation.id });
+  };
+  const adopted = await service.execute('reconcile_operation', {
+    operationId: operation.id,
+    action: 'adopt',
+    playlistId: 'p1',
+    reason: 'User identified the created playlist.',
+    recoveryKey: 'adopt-p1',
+    expectedRecoveryVersion: 0,
+  });
+  assert.equal(adopted.status, 'adoption_mismatch');
+});
+
+test('a stale non-creation assertion is refused before revalidating the draft', async (t) => {
+  const remote = await navidromeFixture();
+  t.onTestFinished(() => remote.close());
+  const service = createApp(remote.config);
+  t.onTestFinished(() => service.close());
+  const draft = await ready(service);
+  remote.controls.dropCreateResponse = true;
+  const operation = await ok<Operation>(service, 'publish_playlist', {
+    draftId: draft.id,
+    revision: 1,
+    operationKey: 'uncertain',
+  });
+  remote.controls.dropCreateResponse = false;
+  const requests: string[] = [];
+  remote.controls.onRequest = (endpoint) => {
+    requests.push(endpoint);
+  };
+  const result = await service.execute('reconcile_operation', {
+    operationId: operation.id,
+    action: 'confirm_not_created',
+    reason: 'Operator confirmed no created playlist remains.',
+    recoveryKey: 'stale',
+    expectedRecoveryVersion: 1,
+  });
+  assert.equal(result.status, 'stale_recovery');
+  assert.deepEqual(requests, []);
+});

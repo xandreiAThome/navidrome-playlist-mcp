@@ -9,7 +9,7 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from './editing.ts';
-import { Journal, isOperationBusy } from './journal.ts';
+import { Journal, isOperationBusy, releaseAfter } from './journal.ts';
 import type { Run } from './journal.ts';
 
 const ids = (target: RemotePlaylist) => target.tracks.map((t) => t.id);
@@ -266,8 +266,7 @@ export class Updates {
         throw new Problem('target_changed', 'Target changed; refresh and preview this update.');
       }
     } catch (error) {
-      if (!isOperationBusy(error)) run.cancel(operation.draftId);
-      throw error;
+      releaseAfter(error, () => run.cancel(operation.draftId));
     }
     if (operation.intended.tracks.length === operation.target.tracks.length)
       return run.finish({ ...operation, status: 'no_changes' });
@@ -322,6 +321,9 @@ export class Updates {
     }
     if (closed.includes(previous.status))
       throw new Problem('invalid_recovery', 'This operation is closed.');
+    // Refuse a stale decision before the slow validation; the claim checks it again.
+    if (previous.recoveryVersion !== input.expectedRecoveryVersion)
+      throw new Problem('stale_recovery', 'Reload recovery state.');
     // Validate before claiming: a library change records no recovery decision.
     if (input.action === 'retry')
       await this.validate(this.get(previous.draftId, previous.revision));
@@ -364,8 +366,7 @@ export class Updates {
       }
       return run.finish(decided);
     } catch (error) {
-      if (!isOperationBusy(error)) run.finish(operation, { blocked: true });
-      throw error;
+      releaseAfter(error, () => run.finish(operation, { blocked: true }));
     }
   }
 }

@@ -8,7 +8,7 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { Storage } from '../database/storage.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from './editing.ts';
-import { Journal, isOperationBusy } from './journal.ts';
+import { Journal, isOperationBusy, releaseAfter } from './journal.ts';
 import type { Run } from './journal.ts';
 
 function selectedTracks(draft: Draft) {
@@ -209,17 +209,22 @@ export class Publication {
         'invalid_recovery',
         'Resume a known playlist, or explicitly reconcile an unknown creation.',
       );
+    const stale = (operation: Operation) => {
+      if (operation.recoveryVersion !== value.expectedRecoveryVersion)
+        throw new Problem(
+          'stale_recovery',
+          'Reload the current recovery version before making a decision.',
+        );
+    };
+    // Refuse a stale decision before the slow revalidation; the claim checks it again.
+    stale(previous);
     const draft = this.drafts.read('playlist', previous.draftId, previous.revision);
     // Revalidate before claiming: a library change records no recovery decision.
     if (value.action === 'confirm_not_created') await this.revalidate(draft);
     const claimed = this.journal.recover(previous.id, (operation) => {
       if (operation.status !== previous.status)
         throw new Problem('operation_changed', 'Reload the operation before recovery.');
-      if (operation.recoveryVersion !== value.expectedRecoveryVersion)
-        throw new Problem(
-          'stale_recovery',
-          'Reload the current recovery version before making a decision.',
-        );
+      stale(operation);
     });
     const run = claimed.run;
     const recovery = [
@@ -248,8 +253,7 @@ export class Publication {
             'The specified playlist does not match this draft.',
           );
       } catch (error) {
-        if (!isOperationBusy(error)) run.finish(operation);
-        throw error;
+        releaseAfter(error, () => run.finish(operation));
       }
       const adopted = run.checkpoint({
         ...operation,
