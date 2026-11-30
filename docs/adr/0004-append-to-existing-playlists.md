@@ -39,9 +39,11 @@ An update draft keeps its target snapshot, proposed additions, and editable
 references separate. Successful application is recorded once: repeated apply
 requests return the recorded result, while an intentional further append requires
 a new update draft. Refreshing after a conflict preserves explicit requested-song
-occurrences and reruns recommendation exclusions against the latest target.
-Recommendations newly present in the target are removed from additions with an
-explanation, including retained recommendations; refresh does not silently
+occurrences and removes from additions, with an explanation, only recommendations
+now exactly in the latest target, including retained recommendations. It does not
+recheck alternate recordings, which
+[what a recommendation avoids](../discovery.md#what-a-recommendation-avoids) applies
+only when recommending; refresh does not silently
 generate replacements and always requires a new preview.
 
 Recovery can explicitly accept a verified intended result, or authorize another

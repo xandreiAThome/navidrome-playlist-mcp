@@ -13,7 +13,15 @@ import type { ToolInput } from '../tools/inputs.ts';
 import type { ToolData } from '../tools/outputs.ts';
 import type { Navidrome } from '../navidrome/client.ts';
 import type { Drafts } from '../playlists/editing.ts';
-import type { Draft, DraftKind, UpdateState } from '../playlists/records/drafts.ts';
+import { draftEntryLimit } from '../playlists/records/drafts.ts';
+import type {
+  Draft,
+  DraftKind,
+  DraftOfKind,
+  Entry,
+  PlaylistDraft,
+  UpdateState,
+} from '../playlists/records/drafts.ts';
 import type { AudioMuse, RecommendationCandidate } from './adapters/audiomuse.ts';
 import {
   calibrationChanges,
@@ -48,13 +56,13 @@ const unratedProbe: Record<CalibrationScale, string> = {
   similarity: 'find_similar_tracks for another library track',
   description: 'discover_tracks for another listening description',
 };
-/** A draft holds at most this many entries; expansion adds no more than fit. */
-const draftEntryLimit = 500;
+/** The default expansion target is one recommendation per distinct reference, capped here (ADR 0004). */
+const defaultTargetCap = 20;
 
 /** Both expansion tools share one input schema. */
 type ExpansionInput = ToolInput<'expand_playlist_draft'> | ToolInput<'expand_playlist_update'>;
 /** What one draft kind supplies to playlist expansion. */
-type ExpansionInputs = {
+type ExpansionBasis = {
   references: Track[];
   /** Tracks the resulting playlist will contain beyond the draft's kept entries. */
   contained: Track[];
@@ -65,7 +73,7 @@ type ExpansionInputs = {
  * A playlist draft expands from its explicit reference tracks, or else every
  * supplied selection, and targets one recommendation per distinct supplied selection.
  */
-const playlistExpansion = (source: Draft): ExpansionInputs => {
+const playlistExpansion = (source: PlaylistDraft): ExpansionBasis => {
   const supplied = source.entries
     .filter((entry) => !entry.recommendation && entry.track && !entry.omit)
     .map((entry) => entry.track!);
@@ -91,7 +99,7 @@ const playlistExpansion = (source: Draft): ExpansionInputs => {
   return {
     references,
     contained: [],
-    defaultTarget: Math.min(20, new Set(supplied.map((track) => track.id)).size),
+    defaultTarget: Math.min(defaultTargetCap, new Set(supplied.map((track) => track.id)).size),
   };
 };
 
@@ -99,7 +107,7 @@ const playlistExpansion = (source: Draft): ExpansionInputs => {
  * An update draft expands from its separate references, targets one recommendation
  * per distinct reference track (ADR 0004), and avoids the target playlist's tracks.
  */
-const updateExpansion = (update: UpdateState): ExpansionInputs => {
+const updateExpansion = (update: UpdateState): ExpansionBasis => {
   const references = [
     ...new Map(
       update.references.filter((e) => !e.omit && e.track).map((e) => [e.track!.id, e.track!]),
@@ -110,8 +118,41 @@ const updateExpansion = (update: UpdateState): ExpansionInputs => {
   return {
     references,
     contained: update.target.tracks,
-    defaultTarget: Math.min(20, references.length),
+    defaultTarget: Math.min(defaultTargetCap, references.length),
   };
+};
+
+/** Everything playlist expansion does differently for one draft kind. */
+type ExpansionKind<K extends DraftKind> = {
+  /** Keeps the two tools' fingerprints apart, so a request key never matches across them. */
+  fingerprintPrefix: string;
+  /** The requested songs that must be resolved or omitted before expansion. */
+  requested: (source: DraftOfKind<K>) => Entry[];
+  basis: (source: DraftOfKind<K>) => ExpansionBasis;
+  /** The kind's own fields of the expanded revision. */
+  revisionFields: (
+    source: DraftOfKind<K>,
+    shortfall: number,
+    warnings: string[],
+  ) => Pick<Draft, 'referenceTrackIds' | 'update'>;
+};
+
+const expansionKinds: { [K in DraftKind]: ExpansionKind<K> } = {
+  playlist: {
+    fingerprintPrefix: '',
+    requested: (source) => source.entries,
+    basis: playlistExpansion,
+    revisionFields: (source) =>
+      source.referenceTrackIds ? { referenceTrackIds: source.referenceTrackIds } : {},
+  },
+  update: {
+    fingerprintPrefix: 'update:',
+    requested: (source) => [...source.entries, ...source.update.references],
+    basis: (source) => updateExpansion(source.update),
+    revisionFields: (source, shortfall, warnings) => ({
+      update: { ...source.update, shortfall, warnings },
+    }),
+  },
 };
 
 export class Discovery {
@@ -345,22 +386,22 @@ export class Discovery {
   /**
    * Playlist expansion for either draft kind: adds recommendations guided by the
    * kind's reference tracks, avoiding every track the resulting playlist will
-   * contain (docs/discovery.md). Each kind supplies only its reference tracks, the
-   * tracks beyond its entries that the playlist will contain, and its default target.
+   * contain (docs/discovery.md). What differs by kind lives in `expansionKinds`.
    */
-  private async expandDraft(kind: DraftKind, input: ExpansionInput): Promise<ExpansionResult> {
-    // The two tools keep separate fingerprints, so a request key never matches across them.
+  private async expandDraft<K extends DraftKind>(
+    kind: K,
+    input: ExpansionInput,
+  ): Promise<ExpansionResult> {
+    const rules = expansionKinds[kind];
     const fingerprint = createHash('sha256')
-      .update((kind === 'update' ? 'update:' : '') + JSON.stringify(input))
+      .update(rules.fingerprintPrefix + JSON.stringify(input))
       .digest('hex');
     const previous = this.storage.expansionReceipt(input.requestKey, fingerprint);
     if (previous) return previous;
     const source = this.drafts.current(kind, input.draftId, input.revision);
-    if ([...source.entries, ...(source.update?.references ?? [])].some((e) => !e.omit && !e.track))
+    if (rules.requested(source).some((e) => !e.omit && !e.track))
       throw new Problem('unresolved_songs', 'Resolve or omit every song before expansion.');
-    const { references, contained, defaultTarget } = source.update
-      ? updateExpansion(source.update)
-      : playlistExpansion(source);
+    const { references, contained, defaultTarget } = rules.basis(source);
     // Add more keeps every entry; regenerate drops recommendations that were not retained.
     const base =
       input.mode === 'add_more'
@@ -391,11 +432,7 @@ export class Discovery {
       {
         name: source.name,
         visibility: source.visibility,
-        ...(source.update
-          ? { update: { ...source.update, shortfall, warnings: result.warnings } }
-          : source.referenceTrackIds
-            ? { referenceTrackIds: source.referenceTrackIds }
-            : {}),
+        ...rules.revisionFields(source, shortfall, result.warnings),
         entries: [
           ...base,
           ...result.recommendations.map(({ track, recommendation }) => ({
