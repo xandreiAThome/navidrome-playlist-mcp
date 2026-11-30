@@ -62,10 +62,31 @@ Original order and repetitions survive; recommendations append without duplicate
 IDs. The preview identifies additions through `recommendation`, including retention,
 reference attribution, and uncertain alternate identities.
 
+## What a recommendation avoids
+
+Both `expand_playlist_draft` and `expand_playlist_update` follow one rule: a
+recommendation is never, nor an alternate recording of, a track the resulting
+playlist will contain or a reference track.
+
+- For a playlist draft, the resulting playlist is the entries kept for this
+  expansion.
+- For an update draft, it is the target playlist's tracks plus the additions kept
+  for this expansion.
+- `mode: "add_more"` keeps every entry; `mode: "regenerate"` keeps everything except
+  unretained recommendations.
+
 Alternate filtering uses matching artists and normalized recording titles to
 exclude confidently identified alternate recordings. Similar titles alone do not
-establish identity; uncertain versions remain visible for review. Set
-`allowAlternateVersions: true` to override filtering. A similarity/availability 404
+establish identity: a same-title recommendation by another artist is still offered,
+flagged as an uncertain alternate when it matches one of those same tracks. Set
+`allowAlternateVersions: true` to allow alternate recordings; the exact same track
+is still never recommended again.
+
+Refreshing an update draft removes only recommendations that are now exactly in
+the target. It does not recheck alternate recordings, so an addition that became an
+alternate recording of a new target track stays until you remove it.
+
+A similarity/availability 404
 is ambiguous on 3.7.x and fails conservatively with the reference ID, preserving
 the draft. Other upstream failures, budget exhaustion, and concurrent edits also
 apply no partial additions. Missing analysis is never silently skipped.

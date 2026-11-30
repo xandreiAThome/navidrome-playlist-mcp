@@ -198,11 +198,15 @@ export class Discovery {
     };
   }
 
+  /**
+   * Recommends up to `count` tracks similar to the references. A recommendation is
+   * never a track in `avoid` and, unless alternates are allowed, never an alternate
+   * recording of one; a same-title track by another artist is kept but flagged.
+   */
   private async recommend(
     references: Track[],
     count: number,
-    excluded: Set<string>,
-    originals: Track[],
+    avoid: Track[],
     allowAlternates: boolean,
     signal: AbortSignal,
     maxDistance: number,
@@ -214,7 +218,7 @@ export class Discovery {
       queues.push(await this.audiomuse.similarTo(reference.id, limit, signal));
     const candidateLimitReached = queues.some((candidates) => candidates.length === limit);
     const recommendations: RecommendedTrack[] = [];
-    const seen = new Set(excluded);
+    const seen = new Set(avoid.map((track) => track.id));
     while (recommendations.length < count) {
       let added = false;
       for (const [index, queue] of queues.entries()) {
@@ -226,10 +230,10 @@ export class Discovery {
           )
             continue;
           const base = recordingTitle(candidate.title);
-          const sameTitle = originals.filter((original) => recordingTitle(original.title) === base);
+          const sameTitle = avoid.filter((track) => recordingTitle(track.title) === base);
           if (
             !allowAlternates &&
-            sameTitle.some((original) => normalize(original.artist) === normalize(candidate.artist))
+            sameTitle.some((track) => normalize(track.artist) === normalize(candidate.artist))
           )
             continue;
           const selected = await this.validate(
@@ -301,8 +305,10 @@ export class Discovery {
     const result = await this.recommend(
       references,
       Math.min(target, capacity),
-      new Set(base.flatMap((entry) => (entry.track ? [entry.track.id] : []))),
-      originals,
+      [
+        ...references,
+        ...base.flatMap((entry) => (entry.track && !entry.omit ? [entry.track] : [])),
+      ],
       input.allowAlternateVersions,
       signal,
       cutoff,
@@ -373,12 +379,11 @@ export class Discovery {
     const result = await this.recommend(
       references,
       Math.min(target, capacity),
-      new Set([
-        ...source.update.target.tracks.map((t) => t.id),
-        ...references.map((t) => t.id),
-        ...base.flatMap((e) => (e.track && !e.omit ? [e.track.id] : [])),
-      ]),
-      [...references, ...base.flatMap((e) => (e.track && !e.omit ? [e.track] : []))],
+      [
+        ...source.update.target.tracks,
+        ...references,
+        ...base.flatMap((e) => (e.track && !e.omit ? [e.track] : [])),
+      ],
       input.allowAlternateVersions,
       signal,
       cutoff,
@@ -425,15 +430,7 @@ export class Discovery {
   ): Promise<DiscoveryResult> {
     const { signal, cutoff } = await this.start('similarity');
     const reference = await this.navidrome.getSong(trackId, signal);
-    return this.recommend(
-      [reference],
-      count,
-      new Set([trackId]),
-      [reference],
-      allowAlternateVersions,
-      signal,
-      cutoff,
-    );
+    return this.recommend([reference], count, [reference], allowAlternateVersions, signal, cutoff);
   }
 
   async describe(description: string, count: number): Promise<DiscoveryResult> {
