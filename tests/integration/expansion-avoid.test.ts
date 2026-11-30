@@ -4,6 +4,7 @@ import { createApp } from '../../src/app.ts';
 import type { Draft } from '../../src/playlists/records/drafts.ts';
 import { audioMuseFixture } from '../support/audiomuse.ts';
 import { navidromeFixture } from '../support/navidrome.ts';
+import { calibrate, ok } from '../support/tools.ts';
 
 /**
  * Both draft kinds avoid recommending any track the resulting playlist will
@@ -11,7 +12,6 @@ import { navidromeFixture } from '../support/navidrome.ts';
  * (docs/discovery.md).
  */
 
-type App = ReturnType<typeof createApp>;
 type Expansion = { draft: Draft; added: number };
 
 const songs = [
@@ -59,18 +59,8 @@ async function setup(t: TestContext, similar: string[]) {
     },
   });
   t.onTestFinished(() => app.close());
-  for (const [scale, cutoff] of [
-    ['similarity', 0.3],
-    ['description', 0.7],
-  ] as const)
-    await ok(app, 'save_calibration', { scale, cutoff, evidence: 'note', note: 'test policy' });
+  await calibrate(app);
   return { app, remote, recommend };
-}
-
-async function ok<T>(app: App, name: string, input: unknown): Promise<T> {
-  const result = await app.execute(name, input);
-  assert.equal(result.status, 'ok', JSON.stringify(result));
-  return result.data as T;
 }
 
 const recommended = (draft: Draft) =>

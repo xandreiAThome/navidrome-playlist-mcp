@@ -1,14 +1,9 @@
 import { test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { navidromeFixture } from '../support/navidrome.ts';
+import { ok } from '../support/tools.ts';
 import type { PlaylistService } from '../../src/tools/service.ts';
 import { createApp } from '../../src/app.ts';
-
-async function ok<T>(service: PlaylistService, tool: string, input: unknown): Promise<T> {
-  const result = await service.execute(tool, input);
-  assert.equal(result.status, 'ok', JSON.stringify(result));
-  return result.data as T;
-}
 
 type Draft = {
   id: string;

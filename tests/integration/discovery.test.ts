@@ -4,6 +4,7 @@ import { createApp } from '../../src/app.ts';
 import type { Draft } from '../../src/playlists/records/drafts.ts';
 import { audioMuseFixture } from '../support/audiomuse.ts';
 import { navidromeFixture } from '../support/navidrome.ts';
+import { calibrate, ok } from '../support/tools.ts';
 
 test('AudioMuse is optional and authenticated connectivity failures do not expose credentials', async (t) => {
   const remote = await navidromeFixture();
@@ -53,33 +54,9 @@ const formerCalibrationFile = {
   minDescriptionSimilarity: 0.7,
 };
 
-/** Saves both quality cutoffs through the public save path, as moved from a calibration file. */
-async function calibrate(service: ReturnType<typeof createApp>) {
-  for (const [scale, cutoff] of [
-    ['similarity', formerCalibrationFile.maxDistance],
-    ['description', formerCalibrationFile.minDescriptionSimilarity],
-  ] as const)
-    await ok(service, 'save_calibration', {
-      scale,
-      cutoff,
-      evidence: 'note',
-      note: 'synthetic policy test; not live calibration',
-    });
-}
-
-/** The code and message of a tool result, for comparing problems across tools. */
-function problem({ status, message }: { status: string; message?: string }) {
+/** The status and message of a tool result, for comparing problems across tools. */
+function statusAndMessage({ status, message }: { status: string; message?: string }) {
   return { status, message };
-}
-
-async function ok<T>(
-  service: ReturnType<typeof createApp>,
-  name: string,
-  input: unknown,
-): Promise<T> {
-  const result = await service.execute(name, input);
-  assert.equal(result.status, 'ok', JSON.stringify(result));
-  return result.data as T;
 }
 
 test('description discovery applies its quality floor, validates library identity, and saves recommendations with provenance', async (t) => {
@@ -1276,7 +1253,7 @@ test('both expansion tools record recommended albums and report one message per 
     message: 'Resolve or omit every song before expansion.',
   };
   assert.deepEqual(
-    problem(
+    statusAndMessage(
       await app.execute('expand_playlist_draft', {
         draftId: unresolvedPlaylist.id,
         revision: 1,
@@ -1287,7 +1264,7 @@ test('both expansion tools record recommended albums and report one message per 
     unresolved,
   );
   assert.deepEqual(
-    problem(
+    statusAndMessage(
       await app.execute('expand_playlist_update', {
         draftId: unresolvedUpdate.id,
         revision: 1,
@@ -1310,7 +1287,7 @@ test('both expansion tools record recommended albums and report one message per 
     message: 'The overall discovery time budget was exhausted; the draft is unchanged.',
   };
   assert.deepEqual(
-    problem(
+    statusAndMessage(
       await timed.execute('expand_playlist_draft', {
         draftId: playlist.id,
         revision: 1,
@@ -1321,7 +1298,7 @@ test('both expansion tools record recommended albums and report one message per 
     timeout,
   );
   assert.deepEqual(
-    problem(
+    statusAndMessage(
       await timed.execute('expand_playlist_update', {
         draftId: update.id,
         revision: 2,
