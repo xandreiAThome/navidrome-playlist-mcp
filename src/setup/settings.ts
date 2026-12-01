@@ -145,7 +145,9 @@ export function invalidSavedWarnings({ navidrome, audiomuse }: Settings): string
   return [navidrome.url, audiomuse.url].flatMap((decision) =>
     decision.kind === 'blank' && decision.invalidSaved
       ? [
-          `The saved ${URL_KEY[decision.setting]} is not a valid base URL, so setup asks for it again.`,
+          decision.setting === 'audiomuseUrl'
+            ? `The saved ${URL_KEY[decision.setting]} is not a valid base URL; setting up AudioMuse asks for it again.`
+            : `The saved ${URL_KEY[decision.setting]} is not a valid base URL, so setup asks for it again.`,
         ]
       : [],
   );

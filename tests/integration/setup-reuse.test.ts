@@ -162,6 +162,34 @@ test('an invalid saved Navidrome URL is asked for with no default and a warning 
   );
 });
 
+test('an invalid saved AudioMuse URL warns that setting up AudioMuse asks for it again', async () => {
+  const fake = fakeClients({
+    entries: {
+      cursor: saved('0.1.0', { AUDIOMUSE_URL: 'http://leaked:hunter2@audiomuse.example.com' }),
+    },
+  });
+  const { session } = await setup(
+    [
+      accept('text', /Navidrome URL/),
+      accept('text', /Navidrome username/),
+      accept('confirm', KEEP_PASSWORD),
+      accept('confirm', /Set up AudioMuse/),
+      multiselect(/install/i, ['cursor']),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  assert.deepEqual(session.messages('warn'), [
+    'The saved AUDIOMUSE_URL is not a valid base URL; setting up AudioMuse asks for it again.',
+  ]);
+  assert.ok(
+    session.events.some(
+      (e) => e.kind === 'confirm' && /Set up AudioMuse/.test(e.message) && e.initial === false,
+    ),
+  );
+  assert.equal(JSON.stringify(session.events).includes('hunter2'), false);
+});
+
 test('env keys setup does not ask for carry over unchanged', async () => {
   const custom = { NAVIDROME_DB_PATH: '/data/playlists.sqlite' };
   const fake = fakeClients({ entries: { cursor: saved('0.1.0', custom) } });
