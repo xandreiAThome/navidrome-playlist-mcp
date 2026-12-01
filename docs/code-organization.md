@@ -87,7 +87,7 @@ src/discovery/
 src/setup/
   main.ts                `setup` command entry
   run.ts                 orders the steps
-  flags.ts               non-interactive flags
+  flags.ts               flags, including unattended setup's --yes
   settings.ts            where each setting's starting value comes from, and asking for it
   steps/                 one module per setup step, plus shared URL prompts
   prompts/               the prompt interface and its terminal implementation

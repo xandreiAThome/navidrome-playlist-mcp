@@ -11,7 +11,7 @@ type Saved = { client: Client; entry: ServerEntry };
 const reusable = (entry: ServerEntry) => Object.keys(entry.env).some((key) => SETUP_KEYS.has(key));
 
 /**
- * Lists, key by key, the env values that differ between the saved entries.
+ * Lists, key by key, the env values that differ between the clients' server entries.
  * Secrets are never shown; equal secrets share a number so a user can tell
  * which entries agree. Other values are shown as `shownValue` allows.
  */

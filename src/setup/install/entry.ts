@@ -21,7 +21,7 @@ export type SavedSettings = {
   carried: Record<string, string>;
 };
 
-/** The env keys setup asks for; any other key in a saved entry carries over unchanged. */
+/** The env keys setup asks for; any other key in a server entry carries over unchanged. */
 export const SETUP_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(NAVIDROME_ENV),
   ...Object.values(AUDIOMUSE_ENV),
@@ -45,7 +45,7 @@ function write<F extends string>(keys: Record<F, string>, values: Record<F, stri
   return env;
 }
 
-/** Splits a saved entry's env into the settings setup asks for and the rest. */
+/** Splits a server entry's env into the settings setup asks for and the rest. */
 export function savedSettings(env: Record<string, string>): SavedSettings {
   return {
     navidrome: read(NAVIDROME_ENV, env),
