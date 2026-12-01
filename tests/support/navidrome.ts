@@ -52,7 +52,14 @@ export async function navidromeFixture() {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost');
     const p = url.searchParams;
-    const endpoint = url.pathname.split('/').at(-1)!.replace('.view', '');
+    // A real Navidrome serves the Subsonic API only at <base>/rest/<endpoint>.view.
+    const route = /^\/rest\/(\w+)\.view$/.exec(url.pathname);
+    if (!route) {
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
+    const endpoint = route[1]!;
     const send = (body: object) => {
       res.setHeader('Content-Type', 'application/json');
       res.end(
