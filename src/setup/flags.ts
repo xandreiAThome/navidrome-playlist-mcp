@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../config.ts';
 import { SUPPORTED_CLIENTS } from './steps/clients.ts';
 import type { Selection } from './steps/clients.ts';
 import { AUDIOMUSE_URL, NAVIDROME_URL, cleanUrl } from './steps/url.ts';
@@ -45,14 +46,14 @@ Options:
                          One of: ${SELECTIONS.join(', ')}.
   --audiomuse-url <url>  Sets up AudioMuse at this URL.
   -y, --yes              Asks nothing. Needs --client, plus --url, --username,
-                         and NAVIDROME_PASSWORD (and AUDIOMUSE_API_TOKEN with
+                         and ${NAVIDROME_ENV.password} (and ${AUDIOMUSE_ENV.token} with
                          --audiomuse-url) unless an existing entry supplies
                          them; flags and the environment win over saved values.
   -h, --help             Prints this help.
 
 Environment:
-  NAVIDROME_PASSWORD     The Navidrome password; asked for when unset.
-  AUDIOMUSE_API_TOKEN    The AudioMuse API token; asked for when unset.
+  ${NAVIDROME_ENV.password}     The Navidrome password; asked for when unset.
+  ${AUDIOMUSE_ENV.token}    The AudioMuse API token; asked for when unset.
 
 Secrets are never flags.`;
 
@@ -107,12 +108,12 @@ export function parseSetupArgs(
     navidrome: {
       ...(navidromeUrl.url && { url: navidromeUrl.url }),
       ...(present(values.username) && { username: values.username }),
-      ...(present(env.NAVIDROME_PASSWORD) && { password: env.NAVIDROME_PASSWORD }),
+      ...(present(env[NAVIDROME_ENV.password]) && { password: env[NAVIDROME_ENV.password] }),
     },
     ...(audiomuseUrl.url && {
       audiomuse: {
         url: audiomuseUrl.url,
-        ...(present(env.AUDIOMUSE_API_TOKEN) && { token: env.AUDIOMUSE_API_TOKEN }),
+        ...(present(env[AUDIOMUSE_ENV.token]) && { token: env[AUDIOMUSE_ENV.token] }),
       },
     }),
     // Validated against the allowlist above.

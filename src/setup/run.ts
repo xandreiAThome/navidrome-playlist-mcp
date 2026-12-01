@@ -1,3 +1,4 @@
+import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../config.ts';
 import { normalizeBaseUrl } from '../base-url.ts';
 import type { BaseUrlService } from '../base-url.ts';
 import { audioMuseStep } from './steps/audiomuse.ts';
@@ -13,8 +14,8 @@ import type { Prompts } from './prompts/prompts.ts';
 
 /** How each saved base URL is named: its env key, and the flag that supplies it instead. */
 const SAVED_URL = {
-  navidrome: { key: 'NAVIDROME_URL', flag: '--url' },
-  audiomuse: { key: 'AUDIOMUSE_URL', flag: '--audiomuse-url' },
+  navidrome: { key: NAVIDROME_ENV.url, flag: '--url' },
+  audiomuse: { key: AUDIOMUSE_ENV.url, flag: '--audiomuse-url' },
 } as const satisfies Record<BaseUrlService, object>;
 
 /** Names a saved base URL the shared rule rejected, never showing its value. */
@@ -40,10 +41,10 @@ function withSaved(
   const missing = [
     !navidrome.url && missingUrl('navidrome'),
     !navidrome.username && '--username',
-    !navidrome.password && 'NAVIDROME_PASSWORD',
+    !navidrome.password && NAVIDROME_ENV.password,
     // Never drop AudioMuse silently because its saved URL is invalid.
     !url && invalid.has('audiomuse') && missingUrl('audiomuse'),
-    url && !token && 'AUDIOMUSE_API_TOKEN',
+    url && !token && AUDIOMUSE_ENV.token,
   ].filter(Boolean);
   if (missing.length)
     throw new SetupFailed(
