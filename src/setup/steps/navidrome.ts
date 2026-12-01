@@ -1,8 +1,8 @@
 import { ConnectionFailed, Navidrome, SubsonicError } from '../../navidrome/client.ts';
 import type { Failure } from '../../navidrome/client.ts';
-import { required } from '../prompts/prompts.ts';
 import type { Prompts } from '../prompts/prompts.ts';
-import { NAVIDROME_URL, askUrl } from './url.ts';
+import { answer, ask } from '../settings.ts';
+import type { Settings } from '../settings.ts';
 
 export type NavidromeAccount = { url: string; username: string; password: string };
 
@@ -45,38 +45,20 @@ function rejection({ subsonicCode }: Extract<Failure, { reason: 'rejected' }>): 
   }
 }
 
-const askUsername = (prompts: Prompts, initial?: string) =>
-  prompts.text({
-    message: 'Navidrome username',
-    ...(initial ? { initial } : {}),
-    validate: required('username'),
-  });
-const askPassword = (prompts: Prompts) =>
-  prompts.password({ message: 'Navidrome password', validate: required('password') });
-const keepPassword = (prompts: Prompts) =>
-  prompts.confirm({ message: 'Keep the saved Navidrome password?', initial: true });
-
 /**
- * Asks for the Navidrome account and returns it only once it verifies. A failure
- * is explained and the value at fault is asked again; setup never continues with
- * a failing account. Given values are tried before asking; they are asked
- * again only when they fail. Saved values, from an existing entry, are offered
- * as defaults: the URL and username to edit, the password to keep unseen.
+ * Settles the Navidrome account as `settings` decide, and returns it only once
+ * it verifies. A failure is explained and the value at fault is asked again;
+ * setup never continues with a failing account.
  */
 export async function navidromeStep(
   prompts: Prompts,
   timeoutMs: number,
-  given: Partial<NavidromeAccount> = {},
-  saved: Partial<NavidromeAccount> = {},
+  settings: Settings['navidrome'],
 ): Promise<NavidromeAccount> {
   const account = {
-    url: given.url ?? (await askUrl(prompts, NAVIDROME_URL, saved.url)),
-    username: given.username ?? (await askUsername(prompts, saved.username)),
-    password:
-      given.password ??
-      (saved.password !== undefined && (await keepPassword(prompts))
-        ? saved.password
-        : await askPassword(prompts)),
+    url: await answer(prompts, settings.url),
+    username: await answer(prompts, settings.username),
+    password: await answer(prompts, settings.password),
   };
   for (;;) {
     const verdict = await verify(account, timeoutMs, prompts);
@@ -84,10 +66,10 @@ export async function navidromeStep(
       prompts.log.success(`Connected to ${verdict.server} as ${account.username}.`);
       return account;
     }
-    if (verdict.retry === 'url') account.url = await askUrl(prompts, NAVIDROME_URL, account.url);
+    if (verdict.retry === 'url') account.url = await ask(prompts, 'navidromeUrl', account.url);
     else {
-      account.username = await askUsername(prompts, account.username);
-      account.password = await askPassword(prompts);
+      account.username = await ask(prompts, 'username', account.username);
+      account.password = await ask(prompts, 'password');
     }
   }
 }

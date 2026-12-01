@@ -34,7 +34,7 @@ export const AUDIOMUSE_ENV = {
   server: 'AUDIOMUSE_SERVER',
 } as const;
 
-const optionalSetting =<T extends z.ZodType>(schema: T) =>
+const optionalSetting = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
 export interface Host {

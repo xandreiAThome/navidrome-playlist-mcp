@@ -11,11 +11,8 @@ import type { UrlService } from './steps/url.ts';
  */
 export type SetupFlags = {
   navidrome: { url?: string; username?: string; password?: string };
-  /**
-   * Present when `--audiomuse-url` opts in to AudioMuse. Under `--yes`, a saved
-   * entry can supply it too, with the media server it chose.
-   */
-  audiomuse?: { url: string; token?: string; server?: string };
+  /** Present when `--audiomuse-url` opts in to AudioMuse. */
+  audiomuse?: { url: string; token?: string };
   clients?: Selection[];
   yes: boolean;
 };
