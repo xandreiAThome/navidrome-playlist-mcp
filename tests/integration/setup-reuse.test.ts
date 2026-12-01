@@ -591,7 +591,7 @@ test('--yes without saved values fails before writing, naming what is missing', 
     assert.ok(error instanceof SetupFailed);
     assert.equal(
       error.message,
-      '--yes needs every value: missing --url, NAVIDROME_PASSWORD, and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --url, NAVIDROME_PASSWORD; no existing entry has a valid value for them. Nothing was written.',
     );
     return true;
   });
@@ -610,7 +610,7 @@ test('--yes treats an invalid saved Navidrome URL as missing, naming the setting
     assert.ok(error instanceof SetupFailed);
     assert.equal(
       error.message,
-      '--yes needs every value: missing --url (the saved NAVIDROME_URL is not a valid base URL), and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --url (the saved NAVIDROME_URL is not a valid base URL); no existing entry has a valid value for them. Nothing was written.',
     );
     return true;
   });
@@ -637,7 +637,7 @@ test('--yes fails rather than dropping AudioMuse when its saved URL is invalid',
     assert.ok(error instanceof SetupFailed);
     assert.equal(
       error.message,
-      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL), and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL); no existing entry has a valid value for them. Nothing was written.',
     );
     return true;
   });
@@ -659,7 +659,7 @@ test('--yes names the AudioMuse token too when the saved URL is invalid and no t
     assert.ok(error instanceof SetupFailed);
     assert.equal(
       error.message,
-      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL), AUDIOMUSE_API_TOKEN, and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL), AUDIOMUSE_API_TOKEN; no existing entry has a valid value for them. Nothing was written.',
     );
     return true;
   });

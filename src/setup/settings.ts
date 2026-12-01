@@ -136,7 +136,7 @@ export function requireEveryValue({ navidrome, audiomuse }: Settings): void {
   ].filter((decision) => decision.kind !== 'use');
   if (missing.length)
     throw new SetupFailed(
-      `--yes needs every value: missing ${missing.map(name).join(', ')}, and no existing entry supplies them. Nothing was written.`,
+      `--yes needs every value: missing ${missing.map(name).join(', ')}; no existing entry has a valid value for them. Nothing was written.`,
     );
 }
 
