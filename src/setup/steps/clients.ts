@@ -1,4 +1,11 @@
-import { MASK, SECRET, entryVersion, manualConfig, pinnedVersion } from '../install/entry.ts';
+import {
+  MASK,
+  SECRET,
+  entryVersion,
+  manualConfig,
+  pinnedVersion,
+  shownValue,
+} from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupInterrupted } from '../prompts/prompts.ts';
 import type { Choice, Prompts } from '../prompts/prompts.ts';
@@ -56,7 +63,8 @@ function downgrade(before: ServerEntry, after: ServerEntry): [string, string] | 
 
 /**
  * Line diff of two entries, field by field; secret values are never shown, only
- * whether they changed, and a lower pinned version is labelled a downgrade.
+ * whether they changed, nor are invalid base URLs or URL credentials (see
+ * `shownValue`). A lower pinned version is labelled a downgrade.
  * Returns undefined when the entries are equal.
  */
 export function entryDiff(before: ServerEntry, after: ServerEntry): string | undefined {
@@ -64,7 +72,7 @@ export function entryDiff(before: ServerEntry, after: ServerEntry): string | und
   let changed = false;
   const field = (key: string, old: string | undefined, now: string | undefined, label = '') => {
     const secret = SECRET.test(key);
-    const show = (value: string) => `${key}: ${secret ? MASK : value}`;
+    const show = (value: string) => `${key}: ${secret ? MASK : shownValue(key, value)}`;
     if (old === now) {
       if (now !== undefined) lines.push(`  ${show(now)}`);
       return;
