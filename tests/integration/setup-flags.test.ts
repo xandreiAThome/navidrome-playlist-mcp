@@ -8,6 +8,7 @@ import type { Answer } from '../support/prompts.ts';
 import { SETUP_OPTION_NAMES, parseSetupArgs } from '../../src/setup/flags.ts';
 import type { SetupFlags } from '../../src/setup/flags.ts';
 import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
+import { loadConfig } from '../../src/config.ts';
 import { runSetup } from '../../src/setup/run.ts';
 
 let remote: Awaited<ReturnType<typeof navidromeFixture>>;
@@ -291,5 +292,34 @@ test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest 
   assert.equal(
     flags(['--audiomuse-url', 'https://music.example.com/rest/'], {}).audiomuse?.url,
     'https://music.example.com/rest',
+  );
+});
+
+test('a server entry written by setup loads as the configuration setup verified', async () => {
+  const { run } = await setup(
+    flags([...unattended(), '--audiomuse-url', `${audio.url}/`], {
+      ...ENV,
+      AUDIOMUSE_API_TOKEN: AUDIOMUSE_TOKEN,
+    }),
+  );
+  const entry = await run;
+  const config = loadConfig(entry.env, { platform: 'linux', homedir: '/home/tester' });
+  assert.deepEqual(
+    {
+      url: config.url,
+      username: config.username,
+      password: config.password,
+      audiomuse: config.audiomuse && {
+        url: config.audiomuse.url,
+        token: config.audiomuse.token,
+        server: config.audiomuse.server,
+      },
+    },
+    {
+      url: remote.config.url,
+      username: 'tester',
+      password: 'secret-password',
+      audiomuse: { url: audio.url, token: AUDIOMUSE_TOKEN, server: 'navidrome' },
+    },
   );
 });
