@@ -21,6 +21,19 @@ export type Config = {
   searchMaxPages: number;
 };
 
+/** The env keys the Navidrome settings are read from; setup writes the same keys. */
+export const NAVIDROME_ENV = {
+  url: 'NAVIDROME_URL',
+  username: 'NAVIDROME_USERNAME',
+  password: 'NAVIDROME_PASSWORD',
+} as const;
+/** The env keys the AudioMuse settings are read from; setup writes the same keys. */
+export const AUDIOMUSE_ENV = {
+  url: 'AUDIOMUSE_URL',
+  token: 'AUDIOMUSE_API_TOKEN',
+  server: 'AUDIOMUSE_SERVER',
+} as const;
+
 const optionalSetting = <T extends z.ZodType>(schema: T) =>
   z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 
@@ -50,17 +63,17 @@ export function loadConfig(
   const parsed = z
     .object({
       // Base URLs are parsed and cleaned by the shared rule below.
-      NAVIDROME_URL: z.string().min(1),
-      NAVIDROME_USERNAME: z.string().min(1),
-      NAVIDROME_PASSWORD: z.string().min(1),
+      [NAVIDROME_ENV.url]: z.string().min(1),
+      [NAVIDROME_ENV.username]: z.string().min(1),
+      [NAVIDROME_ENV.password]: z.string().min(1),
       NAVIDROME_DB_PATH: z.string().min(1).default(defaultDatabasePath(env, host)),
       NAVIDROME_REQUIRE_APPROVAL: z.enum(['true', 'false']).default('false'),
       NAVIDROME_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
       NAVIDROME_SEARCH_PAGE_SIZE: z.coerce.number().int().min(1).max(500).default(100),
       NAVIDROME_SEARCH_MAX_PAGES: z.coerce.number().int().min(1).max(100).default(20),
-      AUDIOMUSE_URL: optionalSetting(z.string()),
-      AUDIOMUSE_API_TOKEN: optionalSetting(z.string().trim().min(1)),
-      AUDIOMUSE_SERVER: optionalSetting(z.string().trim().min(1).max(500)),
+      [AUDIOMUSE_ENV.url]: optionalSetting(z.string()),
+      [AUDIOMUSE_ENV.token]: optionalSetting(z.string().trim().min(1)),
+      [AUDIOMUSE_ENV.server]: optionalSetting(z.string().trim().min(1).max(500)),
       AUDIOMUSE_BUDGET_MS: z.coerce.number().int().min(100).max(300000).default(60000),
     })
     .safeParse(env);
@@ -73,13 +86,18 @@ export function loadConfig(
   let audiomuse: Config['audiomuse'];
   // The former AUDIOMUSE_CALIBRATION_PATH is ignored: calibration lives in local
   // storage, and file cutoffs move there once through save_calibration.
-  if (value.AUDIOMUSE_URL || value.AUDIOMUSE_API_TOKEN || value.AUDIOMUSE_SERVER) {
-    if (!value.AUDIOMUSE_URL || !value.AUDIOMUSE_API_TOKEN || !value.AUDIOMUSE_SERVER)
+  const {
+    [AUDIOMUSE_ENV.url]: audiomuseUrl,
+    [AUDIOMUSE_ENV.token]: token,
+    [AUDIOMUSE_ENV.server]: server,
+  } = value;
+  if (audiomuseUrl || token || server) {
+    if (!audiomuseUrl || !token || !server)
       throw new Problem(
         'configuration_error',
         'AudioMuse configuration requires URL, API token, and selected media server.',
       );
-    const audioUrl = normalizeBaseUrl('audiomuse', value.AUDIOMUSE_URL);
+    const audioUrl = normalizeBaseUrl('audiomuse', audiomuseUrl);
     if (!('url' in audioUrl))
       throw new Problem(
         'configuration_error',
@@ -87,12 +105,12 @@ export function loadConfig(
       );
     audiomuse = {
       url: audioUrl.url,
-      token: value.AUDIOMUSE_API_TOKEN,
-      server: value.AUDIOMUSE_SERVER,
+      token,
+      server,
       budgetMs: value.AUDIOMUSE_BUDGET_MS,
     };
   }
-  const url = normalizeBaseUrl('navidrome', value.NAVIDROME_URL);
+  const url = normalizeBaseUrl('navidrome', value[NAVIDROME_ENV.url]);
   if (!('url' in url))
     throw new Problem(
       'configuration_error',
@@ -101,8 +119,8 @@ export function loadConfig(
   return {
     ...(audiomuse ? { audiomuse } : {}),
     url: url.url,
-    username: value.NAVIDROME_USERNAME,
-    password: value.NAVIDROME_PASSWORD,
+    username: value[NAVIDROME_ENV.username],
+    password: value[NAVIDROME_ENV.password],
     databasePath: value.NAVIDROME_DB_PATH,
     requireApproval: value.NAVIDROME_REQUIRE_APPROVAL === 'true',
     timeoutMs: value.NAVIDROME_TIMEOUT_MS,

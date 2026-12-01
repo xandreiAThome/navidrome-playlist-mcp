@@ -1,20 +1,10 @@
+import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../../config.ts';
+
 export const PACKAGE_NAME = '@xandreiathome/navidrome-playlist-mcp';
 export const ENTRY_NAME = 'navidrome';
 
 /** The MCP client server entry setup installs; credentials live only in `env`. */
 export type ServerEntry = { command: string; args: string[]; env: Record<string, string> };
-
-/** Where each setting setup asks for lives in an entry's env. */
-const NAVIDROME_ENV = {
-  url: 'NAVIDROME_URL',
-  username: 'NAVIDROME_USERNAME',
-  password: 'NAVIDROME_PASSWORD',
-} as const;
-const AUDIOMUSE_ENV = {
-  url: 'AUDIOMUSE_URL',
-  token: 'AUDIOMUSE_API_TOKEN',
-  server: 'AUDIOMUSE_SERVER',
-} as const;
 
 type Fields<Keys> = Record<keyof Keys, string>;
 /** The settings setup asks for and writes into an entry's env. */
