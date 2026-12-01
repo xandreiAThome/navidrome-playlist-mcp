@@ -100,6 +100,29 @@ test('accepting every default re-verifies the saved values and writes the new ve
   assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
 });
 
+test('a saved Navidrome URL ending in /rest/ is offered already cleaned', async () => {
+  const fake = fakeClients({
+    entries: { cursor: saved('0.1.0', { NAVIDROME_URL: `${remote.config.url}/rest/` }) },
+  });
+  const { session, entry } = await setup(
+    [
+      accept('text', /Navidrome URL/),
+      accept('text', /Navidrome username/),
+      accept('confirm', KEEP_PASSWORD),
+      DECLINE_AUDIOMUSE,
+      multiselect(/install/i, ['cursor']),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  assert.deepEqual(session.events[0], {
+    kind: 'text',
+    message: 'Navidrome URL',
+    initial: remote.config.url,
+  });
+  assert.deepEqual(entry, saved('9.8.7'));
+});
+
 test('env keys setup does not ask for carry over unchanged', async () => {
   const custom = { NAVIDROME_DB_PATH: '/data/playlists.sqlite' };
   const fake = fakeClients({ entries: { cursor: saved('0.1.0', custom) } });
