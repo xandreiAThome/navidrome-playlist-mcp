@@ -6,16 +6,34 @@ Spec: [One owner for setting resolution](../spec.md), Implementation Decisions (
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `config.ts` exports the setting env-key names and builds its schema from them. `install/entry.ts`, the `--help` text in `flags.ts`, and the missing-value errors import them; no file spells them otherwise.
-- [ ] `resolveSettings` covers Navidrome URL, username, and password, plus AudioMuse URL and token. Each comes back as *use this value* or *ask* with its presentation (editable default, keep the saved secret, or blank).
-- [ ] Unattended setup reports every missing value in one error before contacting anything, as today.
-- [ ] A shared `answer(prompts, decision)` asks for a value. The Navidrome and AudioMuse steps call it, then verify; re-asking after a failed verification stays in the steps.
-- [ ] The AudioMuse opt-in question and media-server choice stay in the AudioMuse step. The saved media server is passed through as a preference.
-- [ ] `withSaved` and the given/saved/ask chains in `steps/navidrome.ts` and `steps/audiomuse.ts` are gone.
-- [ ] A round-trip test: a server entry written by setup loads through `loadConfig`.
-- [ ] The setup tree in `docs/code-organization.md` and `docs/project-map.md` list `settings.ts`.
-- [ ] The existing `setup-*.test.ts` files and ticket 01's tests pass unchanged. `pnpm check` passes.
+- [x] `config.ts` exports the setting env-key names and builds its schema from them. `install/entry.ts`, the `--help` text in `flags.ts`, and the missing-value errors import them; no file spells them otherwise.
+- [x] `resolveSettings` covers Navidrome URL, username, and password, plus AudioMuse URL and token. Each comes back as *use this value* or *ask* with its presentation (editable default, keep the saved secret, or blank).
+- [x] Unattended setup reports every missing value in one error before contacting anything, as today.
+- [x] A shared `answer(prompts, decision)` asks for a value. The Navidrome and AudioMuse steps call it, then verify; re-asking after a failed verification stays in the steps.
+- [x] The AudioMuse opt-in question and media-server choice stay in the AudioMuse step. The saved media server is passed through as a preference.
+- [x] `withSaved` and the given/saved/ask chains in `steps/navidrome.ts` and `steps/audiomuse.ts` are gone.
+- [x] A round-trip test: a server entry written by setup loads through `loadConfig`.
+- [x] The setup tree in `docs/code-organization.md` and `docs/project-map.md` list `settings.ts`.
+- [x] The existing `setup-*.test.ts` files and ticket 01's tests pass unchanged. `pnpm check` passes.
 
 ## Comments
+
+- **Shape.** `resolveSettings` returns a `Decision` per setting (`use`,
+  `edit`, `keep`, or `blank`, the last marked `invalidSaved` when it replaces
+  a rejected saved URL), the AudioMuse opt-in (`true`, `false`, or ask with a
+  default), the saved media server as a preference (`withoutAsking` under
+  `--yes`), and the carried env keys. It absorbs ticket 01's `cleanSaved`.
+  `requireEveryValue` and `invalidSavedWarnings` turn the decisions into the
+  unattended error and the interactive warnings. `answer` and `ask` hold the
+  prompts the steps used to define; retries call `ask`.
+- **Kept as before:** unattended setup names `AUDIOMUSE_API_TOKEN` only when
+  an AudioMuse URL is usable, so an invalid saved AudioMuse URL with no saved
+  token reports only `--audiomuse-url`. Listing both would match "every
+  missing value" better; left for a separate change since this one is a
+  refactor.
+- **Round-trip test** is in `setup-flags.test.ts` (an added test; the
+  existing ones are unchanged): an unattended entry with AudioMuse loads
+  through `loadConfig` as the settings setup verified.
+- `SetupFlags.audiomuse.server` is gone: only `withSaved` ever set it.

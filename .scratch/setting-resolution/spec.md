@@ -1,6 +1,6 @@
 # One owner for setting resolution in setup
 
-Status: open
+Status: done
 
 Architecture review item #5 (2026-11-30), fact-checked on 2026-12-01 (see
 `docs/setup-settings-explained.html`) and decided in conversation the same day.
