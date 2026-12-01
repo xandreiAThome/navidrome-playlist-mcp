@@ -245,6 +245,17 @@ test('an unsupported client or malformed URL is rejected before anything runs', 
   );
 });
 
+test('an invalid URL flag fails at parsing even under --yes, never falling back to a server entry', () => {
+  const yes = ['--yes', '--client', 'cursor'];
+  assert.deepEqual(parseSetupArgs([...yes, '--url', 'http://user:pass@music.example.com'], {}), {
+    error: '--url: Leave credentials out of the URL; setup asks for them next.',
+  });
+  assert.deepEqual(
+    parseSetupArgs([...yes, '--audiomuse-url', 'http://audiomuse.example.com?token=x'], {}),
+    { error: '--audiomuse-url: Remove the query string or fragment.' },
+  );
+});
+
 test('--help and -h return the setup usage, which names every accepted option and secret variable', () => {
   for (const args of [['--help'], ['-h']]) {
     const parsed = parseSetupArgs(args, {});

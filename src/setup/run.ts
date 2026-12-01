@@ -1,3 +1,5 @@
+import { normalizeBaseUrl } from '../base-url.ts';
+import type { BaseUrlService } from '../base-url.ts';
 import { audioMuseStep } from './steps/audiomuse.ts';
 import { clientStep } from './steps/clients.ts';
 import type { Clients } from './steps/clients.ts';
@@ -9,20 +11,38 @@ import { savedEnv } from './steps/saved.ts';
 import { SetupFailed, unattended } from './prompts/prompts.ts';
 import type { Prompts } from './prompts/prompts.ts';
 
+/** How each saved base URL is named: its env key, and the flag that supplies it instead. */
+const SAVED_URL = {
+  navidrome: { key: 'NAVIDROME_URL', flag: '--url' },
+  audiomuse: { key: 'AUDIOMUSE_URL', flag: '--audiomuse-url' },
+} as const satisfies Record<BaseUrlService, object>;
+
+/** Names a saved base URL the shared rule rejected, never showing its value. */
+const invalidSaved = (service: BaseUrlService) =>
+  `the saved ${SAVED_URL[service].key} is not a valid base URL`;
+
 /**
  * Unattended flags completed from the saved entry: flags and env take
  * priority. Fails with SetupFailed, before anything is contacted, when a value
- * is still missing.
+ * is still missing; an invalid saved URL counts as missing.
  */
-function withSaved(flags: SetupFlags, saved: SavedSettings): SetupFlags {
+function withSaved(
+  flags: SetupFlags,
+  saved: SavedSettings,
+  invalid: ReadonlySet<BaseUrlService>,
+): SetupFlags {
   const navidrome = { ...saved.navidrome, ...flags.navidrome };
   const url = flags.audiomuse?.url ?? saved.audiomuse.url;
   const token = flags.audiomuse?.token ?? saved.audiomuse.token;
   const { server } = saved.audiomuse;
+  const missingUrl = (service: BaseUrlService) =>
+    SAVED_URL[service].flag + (invalid.has(service) ? ` (${invalidSaved(service)})` : '');
   const missing = [
-    !navidrome.url && '--url',
+    !navidrome.url && missingUrl('navidrome'),
     !navidrome.username && '--username',
     !navidrome.password && 'NAVIDROME_PASSWORD',
+    // Never drop AudioMuse silently because its saved URL is invalid.
+    !url && invalid.has('audiomuse') && missingUrl('audiomuse'),
     url && !token && 'AUDIOMUSE_API_TOKEN',
   ].filter(Boolean);
   if (missing.length)
@@ -33,6 +53,35 @@ function withSaved(flags: SetupFlags, saved: SavedSettings): SetupFlags {
     ...flags,
     navidrome,
     ...(url && { audiomuse: { url, ...(token && { token }), ...(server && { server }) } }),
+  };
+}
+
+/**
+ * The server entry's settings with their base URLs cleaned by the shared rule,
+ * so every mode starts from the same values. A URL the rule rejects is left
+ * out and reported in `invalid`.
+ */
+function cleanSaved(saved: SavedSettings): {
+  saved: SavedSettings;
+  invalid: Set<BaseUrlService>;
+} {
+  const invalid = new Set<BaseUrlService>();
+  const clean = (service: BaseUrlService, url: string | undefined) => {
+    if (url === undefined) return {};
+    const cleaned = normalizeBaseUrl(service, url);
+    if ('url' in cleaned) return { url: cleaned.url };
+    invalid.add(service);
+    return {};
+  };
+  const { url: navidromeUrl, ...navidrome } = saved.navidrome;
+  const { url: audiomuseUrl, ...audiomuse } = saved.audiomuse;
+  return {
+    saved: {
+      ...saved,
+      navidrome: { ...navidrome, ...clean('navidrome', navidromeUrl) },
+      audiomuse: { ...audiomuse, ...clean('audiomuse', audiomuseUrl) },
+    },
+    invalid,
   };
 }
 
@@ -66,8 +115,16 @@ export async function runSetup({
   flags = { navidrome: {}, yes: false },
 }: SetupOptions): Promise<ServerEntry> {
   if (flags.yes) prompts = unattended(prompts);
-  const saved = savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {});
-  if (flags.yes) flags = withSaved(flags, saved);
+  const { saved, invalid } = cleanSaved(
+    savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {}),
+  );
+  if (flags.yes) flags = withSaved(flags, saved, invalid);
+  else
+    for (const service of invalid)
+      if (!(service === 'navidrome' ? flags.navidrome.url : flags.audiomuse?.url))
+        prompts.log.warn(
+          `The saved ${SAVED_URL[service].key} is not a valid base URL, so setup asks for it again.`,
+        );
   const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome, saved.navidrome);
   const audiomuse = await audioMuseStep(
     prompts,
