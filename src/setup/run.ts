@@ -1,40 +1,14 @@
 import { audioMuseStep } from './steps/audiomuse.ts';
 import { clientStep } from './steps/clients.ts';
 import type { Clients } from './steps/clients.ts';
-import { savedSettings, serverEntry, settingsEnv } from './install/entry.ts';
-import type { SavedSettings, ServerEntry } from './install/entry.ts';
+import { serverEntry, settingsEnv } from './install/entry.ts';
+import type { ServerEntry } from './install/entry.ts';
 import type { SetupFlags } from './flags.ts';
 import { navidromeStep } from './steps/navidrome.ts';
 import { savedEnv } from './steps/saved.ts';
-import { SetupFailed, unattended } from './prompts/prompts.ts';
+import { unattended } from './prompts/prompts.ts';
 import type { Prompts } from './prompts/prompts.ts';
-
-/**
- * Unattended flags completed from the saved entry: flags and env take
- * priority. Fails with SetupFailed, before anything is contacted, when a value
- * is still missing.
- */
-function withSaved(flags: SetupFlags, saved: SavedSettings): SetupFlags {
-  const navidrome = { ...saved.navidrome, ...flags.navidrome };
-  const url = flags.audiomuse?.url ?? saved.audiomuse.url;
-  const token = flags.audiomuse?.token ?? saved.audiomuse.token;
-  const { server } = saved.audiomuse;
-  const missing = [
-    !navidrome.url && '--url',
-    !navidrome.username && '--username',
-    !navidrome.password && 'NAVIDROME_PASSWORD',
-    url && !token && 'AUDIOMUSE_API_TOKEN',
-  ].filter(Boolean);
-  if (missing.length)
-    throw new SetupFailed(
-      `--yes needs every value: missing ${missing.join(', ')}, and no existing entry supplies them. Nothing was written.`,
-    );
-  return {
-    ...flags,
-    navidrome,
-    ...(url && { audiomuse: { url, ...(token && { token }), ...(server && { server }) } }),
-  };
-}
+import { invalidSavedWarnings, requireEveryValue, resolveSettings } from './settings.ts';
 
 export type SetupOptions = {
   prompts: Prompts;
@@ -66,17 +40,15 @@ export async function runSetup({
   flags = { navidrome: {}, yes: false },
 }: SetupOptions): Promise<ServerEntry> {
   if (flags.yes) prompts = unattended(prompts);
-  const saved = savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {});
-  if (flags.yes) flags = withSaved(flags, saved);
-  const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome, saved.navidrome);
-  const audiomuse = await audioMuseStep(
-    prompts,
-    navidrome.url,
-    timeoutMs,
-    flags.audiomuse ?? (flags.yes ? false : undefined),
-    saved.audiomuse,
+  const settings = resolveSettings(
+    flags,
+    (await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {},
   );
-  const entry = serverEntry(version, settingsEnv({ navidrome, audiomuse }, saved.carried));
+  if (flags.yes) requireEveryValue(settings);
+  else for (const warning of invalidSavedWarnings(settings)) prompts.log.warn(warning);
+  const navidrome = await navidromeStep(prompts, timeoutMs, settings.navidrome);
+  const audiomuse = await audioMuseStep(prompts, navidrome.url, timeoutMs, settings.audiomuse);
+  const entry = serverEntry(version, settingsEnv({ navidrome, audiomuse }, settings.carried));
   const delivered = await clientStep(prompts, clients, entry, {
     ...(flags.clients && { selection: flags.clients }),
     overwrite: flags.yes,

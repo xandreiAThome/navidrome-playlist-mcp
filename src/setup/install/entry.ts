@@ -1,20 +1,12 @@
+import { cleanBaseUrl } from '../../base-url.ts';
+import type { BaseUrlService } from '../../base-url.ts';
+import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../../config.ts';
+
 export const PACKAGE_NAME = '@xandreiathome/navidrome-playlist-mcp';
 export const ENTRY_NAME = 'navidrome';
 
 /** The MCP client server entry setup installs; credentials live only in `env`. */
 export type ServerEntry = { command: string; args: string[]; env: Record<string, string> };
-
-/** Where each setting setup asks for lives in an entry's env. */
-const NAVIDROME_ENV = {
-  url: 'NAVIDROME_URL',
-  username: 'NAVIDROME_USERNAME',
-  password: 'NAVIDROME_PASSWORD',
-} as const;
-const AUDIOMUSE_ENV = {
-  url: 'AUDIOMUSE_URL',
-  token: 'AUDIOMUSE_API_TOKEN',
-  server: 'AUDIOMUSE_SERVER',
-} as const;
 
 type Fields<Keys> = Record<keyof Keys, string>;
 /** The settings setup asks for and writes into an entry's env. */
@@ -29,7 +21,7 @@ export type SavedSettings = {
   carried: Record<string, string>;
 };
 
-/** The env keys setup asks for; any other key in a saved entry carries over unchanged. */
+/** The env keys setup asks for; any other key in a server entry carries over unchanged. */
 export const SETUP_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(NAVIDROME_ENV),
   ...Object.values(AUDIOMUSE_ENV),
@@ -53,7 +45,7 @@ function write<F extends string>(keys: Record<F, string>, values: Record<F, stri
   return env;
 }
 
-/** Splits a saved entry's env into the settings setup asks for and the rest. */
+/** Splits a server entry's env into the settings setup asks for and the rest. */
 export function savedSettings(env: Record<string, string>): SavedSettings {
   return {
     navidrome: read(NAVIDROME_ENV, env),
@@ -81,6 +73,32 @@ export function serverEntry(version: string, env: Record<string, string>): Serve
 /** Env keys whose values are never shown, only masked. */
 export const SECRET = /PASSWORD|TOKEN|SECRET|KEY/i;
 export const MASK = '********';
+
+/** The env keys holding a service base URL. */
+const URL_KEYS: Record<string, BaseUrlService> = {
+  [NAVIDROME_ENV.url]: 'navidrome',
+  [AUDIOMUSE_ENV.url]: 'audiomuse',
+};
+
+/**
+ * How setup displays a non-secret env value. A base URL the shared rule
+ * rejects is not shown at all, and any other URL's embedded credentials are
+ * masked: either may carry an account or password.
+ */
+export function shownValue(key: string, value: string): string {
+  const service = URL_KEYS[key];
+  if (service && !('url' in cleanBaseUrl(service, value))) return '(not a valid base URL)';
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  if (!url.username && !url.password) return value;
+  url.username = MASK;
+  url.password = '';
+  return url.href;
+}
 
 /**
  * The release an entry pins, or undefined when it does not run this package as

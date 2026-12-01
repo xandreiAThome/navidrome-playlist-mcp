@@ -87,7 +87,8 @@ src/discovery/
 src/setup/
   main.ts                `setup` command entry
   run.ts                 orders the steps
-  flags.ts               non-interactive flags
+  flags.ts               flags, including unattended setup's --yes
+  settings.ts            where each setting's starting value comes from, and asking for it
   steps/                 one module per setup step, plus shared URL prompts
   prompts/               the prompt interface and its terminal implementation
   install/               the MCP server entry and the add-mcp installer
@@ -99,7 +100,8 @@ Keep only bootstrap code and genuinely shared vocabulary at the `src/` root:
 
 - `cli.ts` is the process entry point; `app.ts` is the composition root that
   assembles dependencies and owns their lifecycle.
-- `config.ts` owns the `Config` type and its loading from the environment;
+- `config.ts` owns the `Config` type, its loading from the environment, and
+  the setting env-key names that setup writes;
   `base-url.ts` holds the base URL rule that configuration and setup share.
 - `problem.ts` owns `Problem`, its codes, and the JSON details it carries.
 - `library.ts` owns the glossary's library values that every capability shares:

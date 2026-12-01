@@ -8,6 +8,7 @@ import type { Answer } from '../support/prompts.ts';
 import { SETUP_OPTION_NAMES, parseSetupArgs } from '../../src/setup/flags.ts';
 import type { SetupFlags } from '../../src/setup/flags.ts';
 import { SetupFailed } from '../../src/setup/prompts/prompts.ts';
+import { loadConfig } from '../../src/config.ts';
 import { runSetup } from '../../src/setup/run.ts';
 
 let remote: Awaited<ReturnType<typeof navidromeFixture>>;
@@ -213,7 +214,7 @@ test('--yes fails before contacting anything when a value has no flag, env, or s
   await assert.rejects(
     run,
     new SetupFailed(
-      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN, and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN; no existing entry has a valid value for them. Nothing was written.',
     ),
   );
   assert.deepEqual(fake.written, []);
@@ -245,6 +246,17 @@ test('an unsupported client or malformed URL is rejected before anything runs', 
   );
 });
 
+test('an invalid URL flag fails at parsing even under --yes, never falling back to a server entry', () => {
+  const yes = ['--yes', '--client', 'cursor'];
+  assert.deepEqual(parseSetupArgs([...yes, '--url', 'http://user:pass@music.example.com'], {}), {
+    error: '--url: Leave credentials out of the URL; setup asks for them next.',
+  });
+  assert.deepEqual(
+    parseSetupArgs([...yes, '--audiomuse-url', 'http://audiomuse.example.com?token=x'], {}),
+    { error: '--audiomuse-url: Remove the query string or fragment.' },
+  );
+});
+
 test('--help and -h return the setup usage, which names every accepted option and secret variable', () => {
   for (const args of [['--help'], ['-h']]) {
     const parsed = parseSetupArgs(args, {});
@@ -273,12 +285,41 @@ test('an unknown option points at --help', () => {
   assert.match(parsed.error, /--help/);
 });
 
-test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest path', () => {
+test('--audiomuse-url is cleaned as an AudioMuse base URL, keeping any /rest path', () => {
   assert.deepEqual(parseSetupArgs(['--audiomuse-url', 'audiomuse.example.com'], {}), {
     error: '--audiomuse-url: Enter a full URL such as http://audiomuse.example.com:8000.',
   });
   assert.equal(
     flags(['--audiomuse-url', 'https://music.example.com/rest/'], {}).audiomuse?.url,
     'https://music.example.com/rest',
+  );
+});
+
+test('a server entry written by setup loads as the configuration setup verified', async () => {
+  const { run } = await setup(
+    flags([...unattended(), '--audiomuse-url', `${audio.url}/`], {
+      ...ENV,
+      AUDIOMUSE_API_TOKEN: AUDIOMUSE_TOKEN,
+    }),
+  );
+  const entry = await run;
+  const config = loadConfig(entry.env, { platform: 'linux', homedir: '/home/tester' });
+  assert.deepEqual(
+    {
+      url: config.url,
+      username: config.username,
+      password: config.password,
+      audiomuse: config.audiomuse && {
+        url: config.audiomuse.url,
+        token: config.audiomuse.token,
+        server: config.audiomuse.server,
+      },
+    },
+    {
+      url: remote.config.url,
+      username: 'tester',
+      password: 'secret-password',
+      audiomuse: { url: audio.url, token: AUDIOMUSE_TOKEN, server: 'navidrome' },
+    },
   );
 });

@@ -1,77 +1,73 @@
-import { baseUrlFault } from '../../base-url.ts';
+import { cleanBaseUrl } from '../../base-url.ts';
+import type { BaseUrlService } from '../../base-url.ts';
 import type { Prompts } from '../prompts/prompts.ts';
 
-/** A service whose base URL setup asks for. */
-export type UrlService = {
+/** How setup asks for a service's base URL. */
+export type UrlQuestion = {
+  /** Which cleanup the shared base URL rule applies. */
+  service: BaseUrlService;
   /** The prompt message. */
   label: string;
   /** A full URL shown as the placeholder and in the error for a partial one. */
   example: string;
   /** What setup asks for after the URL, so credentials are not put in it. */
   credentials: string;
-  /** Drop a trailing Subsonic `/rest` segment, which Navidrome users often paste. */
-  stripRest?: true;
 };
 
-export const NAVIDROME_URL: UrlService = {
+export const NAVIDROME_URL: UrlQuestion = {
+  service: 'navidrome',
   label: 'Navidrome URL',
   example: 'https://music.example.com',
   credentials: 'them',
-  stripRest: true,
 };
 
-export const AUDIOMUSE_URL: UrlService = {
+export const AUDIOMUSE_URL: UrlQuestion = {
+  service: 'audiomuse',
   label: 'AudioMuse URL',
   example: 'http://audiomuse.example.com:8000',
   credentials: 'the API token',
 };
 
-export type Normalized = { url: string } | { error: string };
+export type CleanedUrl = { url: string } | { error: string };
 
 /**
- * Normalizes a user-entered base URL for `service`: trims whitespace and drops
- * trailing slashes (and, for Navidrome, a trailing `/rest`). Rejects what the
- * runtime configuration rejects, through the same rule.
+ * Cleans a user-entered base URL for the question's service through the shared rule in
+ * `base-url.ts`, explaining a rejection in setup's words.
  */
-export function normalizeBaseUrl(service: UrlService, input: string): Normalized {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return { error: `Enter a full URL such as ${service.example}.` };
-  }
-  switch (baseUrlFault(url)) {
+export function cleanUrl(question: UrlQuestion, input: string): CleanedUrl {
+  const cleaned = cleanBaseUrl(question.service, input);
+  if ('url' in cleaned) return cleaned;
+  switch (cleaned.fault) {
+    case 'unparsable':
+      return { error: `Enter a full URL such as ${question.example}.` };
     case 'scheme':
       return { error: 'Use an http:// or https:// URL.' };
     case 'credentials':
       return {
-        error: `Leave credentials out of the URL; setup asks for ${service.credentials} next.`,
+        error: `Leave credentials out of the URL; setup asks for ${question.credentials} next.`,
       };
     case 'query':
       return { error: 'Remove the query string or fragment.' };
   }
-  let path = url.pathname.replace(/\/+$/, '');
-  if (service.stripRest) path = path.replace(/\/rest$/i, '');
-  return { url: `${url.origin}${path}` };
 }
 
-/** Asks for the service's base URL until it normalizes, and returns it normalized. */
+/** Asks for the question's base URL until it cleans, and returns it cleaned. */
 export async function askUrl(
   prompts: Prompts,
-  service: UrlService,
+  question: UrlQuestion,
   initial?: string,
 ): Promise<string> {
   const answer = await prompts.text({
-    message: service.label,
-    placeholder: service.example,
+    message: question.label,
+    placeholder: question.example,
     ...(initial ? { initial } : {}),
     validate: (value) => {
-      const normalized = normalizeBaseUrl(service, value);
-      return 'error' in normalized ? normalized.error : undefined;
+      const cleaned = cleanUrl(question, value);
+      return 'error' in cleaned ? cleaned.error : undefined;
     },
   });
-  const normalized = normalizeBaseUrl(service, answer);
-  // The prompt's validation already rejected anything that does not normalize.
-  if ('error' in normalized) throw new Error(normalized.error);
-  return normalized.url;
+  const cleaned = cleanUrl(question, answer);
+  // The prompt's validation already rejected anything that does not clean.
+  if ('error' in cleaned) throw new Error(cleaned.error);
+  return cleaned.url;
 }
