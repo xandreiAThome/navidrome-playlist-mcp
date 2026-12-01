@@ -59,3 +59,6 @@ Spec: [One owner for setting resolution](../spec.md), Implementation Decisions (
     The spec above keeps the old name as history.
   - Docs and comments say "unattended setup" and "server entry", as the
     glossary asks.
+  - An empty saved base URL counts as absent, not invalid, as `loadConfig`
+    reads it: `"AUDIOMUSE_URL": ""` no longer fails `--yes`, and an empty
+    `NAVIDROME_URL` is asked for without a warning.
