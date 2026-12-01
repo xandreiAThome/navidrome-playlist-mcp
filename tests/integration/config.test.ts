@@ -61,6 +61,21 @@ test('Windows defaults the database under LOCALAPPDATA', () => {
   );
 });
 
+test('base URLs are cleaned like setup cleans them: Navidrome drops a trailing /rest, AudioMuse keeps it', () => {
+  const config = loadConfig(
+    {
+      ...credentials,
+      NAVIDROME_URL: ' http://localhost:4533/music/rest/ ',
+      AUDIOMUSE_URL: 'http://localhost:8000/rest//',
+      AUDIOMUSE_API_TOKEN: 'token',
+      AUDIOMUSE_SERVER: 'navidrome',
+    },
+    { platform: 'linux', homedir: '/home/user' },
+  );
+  assert.equal(config.url, 'http://localhost:4533/music');
+  assert.equal(config.audiomuse?.url, 'http://localhost:8000/rest');
+});
+
 test('invalid or incomplete settings stop startup with a configuration error that omits secrets', () => {
   const host = { platform: 'linux', homedir: '/home/user' } as const;
   for (const env of [

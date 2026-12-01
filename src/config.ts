@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { homedir } from 'node:os';
 import { z } from 'zod';
-import { baseUrlFault } from './base-url.ts';
+import { normalizeBaseUrl } from './base-url.ts';
 import { Problem } from './problem.ts';
 
 export type Config = {
@@ -49,7 +49,8 @@ export function loadConfig(
 ): Config {
   const parsed = z
     .object({
-      NAVIDROME_URL: z.url(),
+      // Base URLs are parsed and cleaned by the shared rule below.
+      NAVIDROME_URL: z.string().min(1),
       NAVIDROME_USERNAME: z.string().min(1),
       NAVIDROME_PASSWORD: z.string().min(1),
       NAVIDROME_DB_PATH: z.string().min(1).default(defaultDatabasePath(env, host)),
@@ -57,7 +58,7 @@ export function loadConfig(
       NAVIDROME_TIMEOUT_MS: z.coerce.number().int().min(100).max(60000).default(15000),
       NAVIDROME_SEARCH_PAGE_SIZE: z.coerce.number().int().min(1).max(500).default(100),
       NAVIDROME_SEARCH_MAX_PAGES: z.coerce.number().int().min(1).max(100).default(20),
-      AUDIOMUSE_URL: optionalSetting(z.url()),
+      AUDIOMUSE_URL: optionalSetting(z.string()),
       AUDIOMUSE_API_TOKEN: optionalSetting(z.string().trim().min(1)),
       AUDIOMUSE_SERVER: optionalSetting(z.string().trim().min(1).max(500)),
       AUDIOMUSE_BUDGET_MS: z.coerce.number().int().min(100).max(300000).default(60000),
@@ -78,28 +79,28 @@ export function loadConfig(
         'configuration_error',
         'AudioMuse configuration requires URL, API token, and selected media server.',
       );
-    const audioUrl = new URL(value.AUDIOMUSE_URL);
-    if (baseUrlFault(audioUrl))
+    const audioUrl = normalizeBaseUrl('audiomuse', value.AUDIOMUSE_URL);
+    if (!('url' in audioUrl))
       throw new Problem(
         'configuration_error',
         'Use an HTTP(S) AudioMuse base URL without embedded credentials, query, or fragment.',
       );
     audiomuse = {
-      url: audioUrl.toString().replace(/\/$/, ''),
+      url: audioUrl.url,
       token: value.AUDIOMUSE_API_TOKEN,
       server: value.AUDIOMUSE_SERVER,
       budgetMs: value.AUDIOMUSE_BUDGET_MS,
     };
   }
-  const url = new URL(value.NAVIDROME_URL);
-  if (baseUrlFault(url))
+  const url = normalizeBaseUrl('navidrome', value.NAVIDROME_URL);
+  if (!('url' in url))
     throw new Problem(
       'configuration_error',
       'Use an HTTP(S) server base URL without credentials, query, or fragment.',
     );
   return {
     ...(audiomuse ? { audiomuse } : {}),
-    url: url.toString().replace(/\/$/, ''),
+    url: url.url,
     username: value.NAVIDROME_USERNAME,
     password: value.NAVIDROME_PASSWORD,
     databasePath: value.NAVIDROME_DB_PATH,
