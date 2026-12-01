@@ -119,6 +119,12 @@ export async function runSetup({
     savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {}),
   );
   if (flags.yes) flags = withSaved(flags, saved, invalid);
+  else
+    for (const service of invalid)
+      if (!(service === 'navidrome' ? flags.navidrome.url : flags.audiomuse?.url))
+        prompts.log.warn(
+          `The saved ${SAVED_URL[service].key} is not a valid base URL, so setup asks for it again.`,
+        );
   const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome, saved.navidrome);
   const audiomuse = await audioMuseStep(
     prompts,
