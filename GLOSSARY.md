@@ -109,6 +109,14 @@ _Avoid_: Automatic retry
 
 ## Installation
 
+**Server entry**:
+This service's record in an MCP client's configuration: how to launch it and the settings it runs with. Each client holds at most one.
+_Avoid_: Saved entry, client config
+
+**Unattended setup**:
+A setup run that asks nothing: every setting comes from flags, the shell environment, or the existing server entry, and a setting none of them supplies fails the run before anything is written.
+_Avoid_: Non-interactive mode, headless setup
+
 **Upgrade**:
 Moving the user's installed service to a newer release. An install stays on its release until the user upgrades it.
 _Avoid_: Update
