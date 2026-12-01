@@ -162,6 +162,27 @@ test('an invalid saved Navidrome URL is asked for with no default and a warning 
   );
 });
 
+test('an empty saved Navidrome URL is asked for with no default and no warning', async () => {
+  const fake = fakeClients({ entries: { cursor: saved('0.1.0', { NAVIDROME_URL: '' }) } });
+  const { session, entry } = await setup(
+    [
+      text(/Navidrome URL/, remote.config.url),
+      accept('text', /Navidrome username/),
+      accept('confirm', KEEP_PASSWORD),
+      DECLINE_AUDIOMUSE,
+      multiselect(/install/i, ['cursor']),
+      confirm(/Overwrite/, true),
+    ],
+    fake,
+  );
+  assert.deepEqual(session.messages('warn'), []);
+  assert.deepEqual(
+    session.events.find((e) => e.kind === 'text'),
+    { kind: 'text', message: 'Navidrome URL', initial: undefined },
+  );
+  assert.deepEqual(entry, saved('9.8.7'));
+});
+
 test('an invalid saved AudioMuse URL warns that setting up AudioMuse asks for it again', async () => {
   const fake = fakeClients({
     entries: {
@@ -664,6 +685,15 @@ test('--yes names the AudioMuse token too when the saved URL is invalid and no t
     return true;
   });
   assert.deepEqual(fake.written, []);
+});
+
+test('--yes reads an empty saved AudioMuse URL as no AudioMuse, as the server does', async () => {
+  const fake = fakeClients({
+    entries: { 'claude-code': saved('0.1.0', { AUDIOMUSE_URL: '' }) },
+  });
+  const { run } = setupYes(['--client', 'claude-code'], fake);
+  await run;
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
 });
 
 test('--yes with a good --url never shows the invalid saved URL it replaces', async () => {

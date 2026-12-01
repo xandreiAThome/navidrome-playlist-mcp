@@ -127,9 +127,12 @@ function decide(
   return { kind: 'blank', setting };
 }
 
-/** A saved base URL cleaned by the shared rule. */
+/**
+ * A saved base URL cleaned by the shared rule. An empty one is absent, as
+ * `loadConfig` reads it.
+ */
 function cleanSaved(service: BaseUrlService, url: string | undefined): Saved {
-  if (url === undefined) return undefined;
+  if (url === undefined || url === '') return undefined;
   const cleaned = cleanBaseUrl(service, url);
   return 'url' in cleaned ? { value: cleaned.url } : { invalid: true };
 }
