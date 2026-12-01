@@ -131,9 +131,8 @@ export function requireEveryValue({ navidrome, audiomuse }: Settings): void {
     navidrome.url,
     navidrome.username,
     navidrome.password,
-    ...(audiomuse.optIn === true ? [audiomuse.url] : []),
-    // The token is named once there is a URL to use it with.
-    ...(audiomuse.optIn === true && audiomuse.url.kind === 'use' ? [audiomuse.token] : []),
+    // Unattended, AudioMuse is opted in only by a URL: a flag, or a saved one, valid or not.
+    ...(audiomuse.optIn === true ? [audiomuse.url, audiomuse.token] : []),
   ].filter((decision) => decision.kind !== 'use');
   if (missing.length)
     throw new SetupFailed(

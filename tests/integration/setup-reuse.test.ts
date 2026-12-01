@@ -618,6 +618,26 @@ test('--yes fails rather than dropping AudioMuse when its saved URL is invalid',
   assert.equal(JSON.stringify(session.events).includes('hunter2'), false);
 });
 
+test('--yes names the AudioMuse token too when the saved URL is invalid and no token is saved', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': saved('0.1.0', {
+        AUDIOMUSE_URL: 'http://leaked:hunter2@audiomuse.example.com',
+      }),
+    },
+  });
+  const { run } = setupYes(['--client', 'claude-code'], fake);
+  await assert.rejects(run, (error) => {
+    assert.ok(error instanceof SetupFailed);
+    assert.equal(
+      error.message,
+      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL), AUDIOMUSE_API_TOKEN, and no existing entry supplies them. Nothing was written.',
+    );
+    return true;
+  });
+  assert.deepEqual(fake.written, []);
+});
+
 test('--yes with a good --url never shows the invalid saved URL it replaces', async () => {
   const fake = fakeClients({
     entries: {
