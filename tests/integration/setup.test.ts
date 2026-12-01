@@ -46,7 +46,7 @@ function manualConfig(session: ReturnType<typeof scriptedPrompts>) {
   };
 }
 
-test('a verified Navidrome account ends with a pinned manual config using the normalized URL', async () => {
+test('a verified Navidrome account ends with a pinned manual config using the cleaned URL', async () => {
   const session = await setup([
     text(URL_PROMPT, ` ${remote.config.url}/rest/ `),
     text(USERNAME_PROMPT, 'tester'),

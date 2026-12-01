@@ -1,7 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { homedir } from 'node:os';
 import { z } from 'zod';
-import { normalizeBaseUrl } from './base-url.ts';
+import { cleanBaseUrl } from './base-url.ts';
 import { Problem } from './problem.ts';
 
 export type Config = {
@@ -97,7 +97,7 @@ export function loadConfig(
         'configuration_error',
         'AudioMuse configuration requires URL, API token, and selected media server.',
       );
-    const audioUrl = normalizeBaseUrl('audiomuse', audiomuseUrl);
+    const audioUrl = cleanBaseUrl('audiomuse', audiomuseUrl);
     if (!('url' in audioUrl))
       throw new Problem(
         'configuration_error',
@@ -110,7 +110,7 @@ export function loadConfig(
       budgetMs: value.AUDIOMUSE_BUDGET_MS,
     };
   }
-  const url = normalizeBaseUrl('navidrome', value[NAVIDROME_ENV.url]);
+  const url = cleanBaseUrl('navidrome', value[NAVIDROME_ENV.url]);
   if (!('url' in url))
     throw new Problem(
       'configuration_error',

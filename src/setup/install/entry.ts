@@ -1,4 +1,4 @@
-import { normalizeBaseUrl } from '../../base-url.ts';
+import { cleanBaseUrl } from '../../base-url.ts';
 import type { BaseUrlService } from '../../base-url.ts';
 import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../../config.ts';
 
@@ -87,7 +87,7 @@ const URL_KEYS: Record<string, BaseUrlService> = {
  */
 export function shownValue(key: string, value: string): string {
   const service = URL_KEYS[key];
-  if (service && !('url' in normalizeBaseUrl(service, value))) return '(not a valid base URL)';
+  if (service && !('url' in cleanBaseUrl(service, value))) return '(not a valid base URL)';
   let url: URL;
   try {
     url = new URL(value);

@@ -285,7 +285,7 @@ test('an unknown option points at --help', () => {
   assert.match(parsed.error, /--help/);
 });
 
-test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest path', () => {
+test('--audiomuse-url is cleaned as an AudioMuse base URL, keeping any /rest path', () => {
   assert.deepEqual(parseSetupArgs(['--audiomuse-url', 'audiomuse.example.com'], {}), {
     error: '--audiomuse-url: Enter a full URL such as http://audiomuse.example.com:8000.',
   });

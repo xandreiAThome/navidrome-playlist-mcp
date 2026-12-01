@@ -3,7 +3,7 @@ import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../config.ts';
 import { SUPPORTED_CLIENTS } from './steps/clients.ts';
 import type { Selection } from './steps/clients.ts';
 import { AUDIOMUSE_URL, NAVIDROME_URL, cleanUrl } from './steps/url.ts';
-import type { UrlService } from './steps/url.ts';
+import type { UrlQuestion } from './steps/url.ts';
 
 /**
  * Answers given on the command line and in the environment. A present value is
@@ -87,12 +87,10 @@ export function parseSetupArgs(
     // parseArgs messages can quote the offending argument.
     return usageError('Invalid arguments.');
   }
-  const url = (flag: string, service: UrlService, value: string | undefined) => {
+  const url = (flag: string, question: UrlQuestion, value: string | undefined) => {
     if (value === undefined) return {};
-    const normalized = cleanUrl(service, value);
-    return 'error' in normalized
-      ? { error: `${flag}: ${normalized.error}` }
-      : { url: normalized.url };
+    const cleaned = cleanUrl(question, value);
+    return 'error' in cleaned ? { error: `${flag}: ${cleaned.error}` } : { url: cleaned.url };
   };
   const navidromeUrl = url('--url', NAVIDROME_URL, values.url);
   if ('error' in navidromeUrl) return { error: navidromeUrl.error! };

@@ -1,5 +1,5 @@
 // Where each setting's starting value comes from, and how a question for one is asked.
-import { normalizeBaseUrl } from '../base-url.ts';
+import { cleanBaseUrl } from '../base-url.ts';
 import type { BaseUrlService } from '../base-url.ts';
 import { AUDIOMUSE_ENV, NAVIDROME_ENV } from '../config.ts';
 import type { SetupFlags } from './flags.ts';
@@ -130,7 +130,7 @@ function decide(
 /** A saved base URL cleaned by the shared rule. */
 function cleanSaved(service: BaseUrlService, url: string | undefined): Saved {
   if (url === undefined) return undefined;
-  const cleaned = normalizeBaseUrl(service, url);
+  const cleaned = cleanBaseUrl(service, url);
   return 'url' in cleaned ? { value: cleaned.url } : { invalid: true };
 }
 
