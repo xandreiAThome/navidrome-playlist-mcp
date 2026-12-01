@@ -214,7 +214,7 @@ test('--yes fails before contacting anything when a value has no flag, env, or s
   await assert.rejects(
     run,
     new SetupFailed(
-      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN, and no existing entry supplies them. Nothing was written.',
+      '--yes needs every value: missing --url, --username, NAVIDROME_PASSWORD, AUDIOMUSE_API_TOKEN; no existing entry has a valid value for them. Nothing was written.',
     ),
   );
   assert.deepEqual(fake.written, []);
@@ -285,7 +285,7 @@ test('an unknown option points at --help', () => {
   assert.match(parsed.error, /--help/);
 });
 
-test('--audiomuse-url is normalized as an AudioMuse base URL, keeping any /rest path', () => {
+test('--audiomuse-url is cleaned as an AudioMuse base URL, keeping any /rest path', () => {
   assert.deepEqual(parseSetupArgs(['--audiomuse-url', 'audiomuse.example.com'], {}), {
     error: '--audiomuse-url: Enter a full URL such as http://audiomuse.example.com:8000.',
   });

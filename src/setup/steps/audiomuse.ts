@@ -114,7 +114,7 @@ async function verify(
   else
     id = await prompts.select({
       message: 'Which AudioMuse media server is this Navidrome?',
-      ...(listed(preferred?.id) && { initial: preferred!.id }),
+      ...(preferred && listed(preferred.id) && { initial: preferred.id }),
       choices: servers.map(({ server_id, name }) => ({
         value: server_id,
         label: name,

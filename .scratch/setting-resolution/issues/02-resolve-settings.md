@@ -37,3 +37,25 @@ Spec: [One owner for setting resolution](../spec.md), Implementation Decisions (
   existing ones are unchanged): an unattended entry with AudioMuse loads
   through `loadConfig` as the settings setup verified.
 - `SetupFlags.audiomuse.server` is gone: only `withSaved` ever set it.
+- **Review fixes (2026-12-01).**
+  - The overwrite diff and the differing-entries note no longer print a
+    saved URL raw: `shownValue` in `install/entry.ts` shows an invalid saved
+    base URL as `(not a valid base URL)` and masks any other URL's embedded
+    credentials. Pinned through `runSetup`, interactive and under `--yes --url`.
+  - Unattended setup now names `AUDIOMUSE_API_TOKEN` too when AudioMuse is
+    opted in by an invalid saved URL and no token is saved; this supersedes
+    the "kept as before" note above.
+  - The interactive warning for an invalid saved AudioMuse URL says setting up
+    AudioMuse asks for it again, since the opt-in question defaults to No.
+  - The missing-value error ends "no existing entry has a valid value for
+    them", true both when the entry lacks a value and when it holds an
+    invalid one.
+  - `settings.ts` keeps each setting's secret flag, env key, supplying flag,
+    name, and question in one total `SETTINGS` record; `decide` takes the
+    cleaned saved value as one object. The non-null assertions in
+    `settings.ts` and `steps/audiomuse.ts` are gone.
+  - Base URLs say "clean" throughout: `cleanBaseUrl`, `CleanedUrl`, and
+    `UrlQuestion` (formerly `normalizeBaseUrl`, `Normalized`, `UrlService`).
+    The spec above keeps the old name as history.
+  - Docs and comments say "unattended setup" and "server entry", as the
+    glossary asks.

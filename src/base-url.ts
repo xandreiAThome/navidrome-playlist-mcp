@@ -24,7 +24,7 @@ export type CleanedBaseUrl = { url: string } | { fault: BaseUrlFault | 'unparsab
  * whitespace and drops trailing slashes and, for Navidrome, a trailing Subsonic
  * `/rest`, which users often paste. Rejects what `baseUrlFault` rejects.
  */
-export function normalizeBaseUrl(service: BaseUrlService, input: string): CleanedBaseUrl {
+export function cleanBaseUrl(service: BaseUrlService, input: string): CleanedBaseUrl {
   let url: URL;
   try {
     url = new URL(input.trim());

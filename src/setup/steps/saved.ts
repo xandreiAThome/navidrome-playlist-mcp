@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { MASK, SECRET, SETUP_KEYS, entryVersion } from '../install/entry.ts';
+import { MASK, SECRET, SETUP_KEYS, entryVersion, shownValue } from '../install/entry.ts';
 import type { ServerEntry } from '../install/entry.ts';
 import { SetupFailed } from '../prompts/prompts.ts';
 import type { Prompts } from '../prompts/prompts.ts';
@@ -11,9 +11,9 @@ type Saved = { client: Client; entry: ServerEntry };
 const reusable = (entry: ServerEntry) => Object.keys(entry.env).some((key) => SETUP_KEYS.has(key));
 
 /**
- * Lists, key by key, the env values that differ between the saved entries.
+ * Lists, key by key, the env values that differ between the clients' server entries.
  * Secrets are never shown; equal secrets share a number so a user can tell
- * which entries agree.
+ * which entries agree. Other values are shown as `shownValue` allows.
  */
 function differences(saved: Saved[]): string {
   const keys = [...new Set(saved.flatMap(({ entry }) => Object.keys(entry.env)))];
@@ -30,7 +30,7 @@ function differences(saved: Saved[]): string {
           ? '(not set)'
           : SECRET.test(key)
             ? `${MASK} (${distinct.indexOf(value) + 1})`
-            : value;
+            : shownValue(key, value);
       lines.push(`  ${client.name}: ${shown}`);
     });
   }
