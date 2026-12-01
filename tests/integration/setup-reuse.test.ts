@@ -470,3 +470,13 @@ test('--yes without saved values fails before writing, naming what is missing', 
   });
   assert.deepEqual(fake.written, []);
 });
+
+test('--yes cleans a saved Navidrome URL ending in /rest/ before verifying and writing it', async () => {
+  const fake = fakeClients({
+    entries: { 'claude-code': saved('0.1.0', { NAVIDROME_URL: `${remote.config.url}/rest/` }) },
+  });
+  const { session, run } = setupYes(['--client', 'claude-code'], fake);
+  await run;
+  assert.equal(session.messages('success')[0], 'Connected to a Subsonic server as tester.');
+  assert.deepEqual(fake.written, [{ id: 'claude-code', entry: saved('9.8.7') }]);
+});

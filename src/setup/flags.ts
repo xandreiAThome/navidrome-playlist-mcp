@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { SUPPORTED_CLIENTS } from './steps/clients.ts';
 import type { Selection } from './steps/clients.ts';
-import { AUDIOMUSE_URL, NAVIDROME_URL, normalizeBaseUrl } from './steps/url.ts';
+import { AUDIOMUSE_URL, NAVIDROME_URL, cleanUrl } from './steps/url.ts';
 import type { UrlService } from './steps/url.ts';
 
 /**
@@ -91,7 +91,7 @@ export function parseSetupArgs(
   }
   const url = (flag: string, service: UrlService, value: string | undefined) => {
     if (value === undefined) return {};
-    const normalized = normalizeBaseUrl(service, value);
+    const normalized = cleanUrl(service, value);
     return 'error' in normalized
       ? { error: `${flag}: ${normalized.error}` }
       : { url: normalized.url };

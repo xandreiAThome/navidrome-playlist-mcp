@@ -1,3 +1,5 @@
+import { normalizeBaseUrl } from '../base-url.ts';
+import type { BaseUrlService } from '../base-url.ts';
 import { audioMuseStep } from './steps/audiomuse.ts';
 import { clientStep } from './steps/clients.ts';
 import type { Clients } from './steps/clients.ts';
@@ -36,6 +38,27 @@ function withSaved(flags: SetupFlags, saved: SavedSettings): SetupFlags {
   };
 }
 
+/**
+ * The server entry's settings with their base URLs cleaned by the shared rule,
+ * so every mode starts from the same values.
+ */
+function cleanSaved(saved: SavedSettings): SavedSettings {
+  const clean = (service: BaseUrlService, url: string | undefined) => {
+    if (url === undefined) return undefined;
+    const cleaned = normalizeBaseUrl(service, url);
+    return 'url' in cleaned ? cleaned.url : undefined;
+  };
+  const { url: navidromeUrl, ...navidrome } = saved.navidrome;
+  const { url: audiomuseUrl, ...audiomuse } = saved.audiomuse;
+  const cleanNavidrome = clean('navidrome', navidromeUrl);
+  const cleanAudiomuse = clean('audiomuse', audiomuseUrl);
+  return {
+    ...saved,
+    navidrome: { ...navidrome, ...(cleanNavidrome !== undefined && { url: cleanNavidrome }) },
+    audiomuse: { ...audiomuse, ...(cleanAudiomuse !== undefined && { url: cleanAudiomuse }) },
+  };
+}
+
 export type SetupOptions = {
   prompts: Prompts;
   /** The MCP clients the entry can be installed into. */
@@ -66,7 +89,9 @@ export async function runSetup({
   flags = { navidrome: {}, yes: false },
 }: SetupOptions): Promise<ServerEntry> {
   if (flags.yes) prompts = unattended(prompts);
-  const saved = savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {});
+  const saved = cleanSaved(
+    savedSettings((await savedEnv(prompts, clients, { unattended: flags.yes })) ?? {}),
+  );
   if (flags.yes) flags = withSaved(flags, saved);
   const navidrome = await navidromeStep(prompts, timeoutMs, flags.navidrome, saved.navidrome);
   const audiomuse = await audioMuseStep(
