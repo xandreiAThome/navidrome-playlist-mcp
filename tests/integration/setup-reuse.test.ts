@@ -494,6 +494,54 @@ test('--yes without saved values fails before writing, naming what is missing', 
   assert.deepEqual(fake.written, []);
 });
 
+test('--yes treats an invalid saved Navidrome URL as missing, naming the setting but never its value', async () => {
+  const invalid = 'http://leaked:hunter2@music.example.com';
+  const fake = fakeClients({
+    entries: { 'claude-code': saved('0.1.0', { NAVIDROME_URL: invalid }) },
+  });
+  const contacted: string[] = [];
+  remote.controls.onRequest = (endpoint) => void contacted.push(endpoint);
+  const { session, run } = setupYes(['--client', 'claude-code'], fake);
+  await assert.rejects(run, (error) => {
+    assert.ok(error instanceof SetupFailed);
+    assert.equal(
+      error.message,
+      '--yes needs every value: missing --url (the saved NAVIDROME_URL is not a valid base URL), and no existing entry supplies them. Nothing was written.',
+    );
+    return true;
+  });
+  assert.deepEqual(contacted, []);
+  assert.deepEqual(fake.written, []);
+  for (const value of ['hunter2', 'leaked'])
+    assert.equal(JSON.stringify(session.events).includes(value), false, value);
+});
+
+test('--yes fails rather than dropping AudioMuse when its saved URL is invalid', async () => {
+  const fake = fakeClients({
+    entries: {
+      'claude-code': saved('0.1.0', {
+        AUDIOMUSE_URL: 'http://leaked:hunter2@audiomuse.example.com',
+        AUDIOMUSE_API_TOKEN: 'saved-token',
+        AUDIOMUSE_SERVER: 'navidrome',
+      }),
+    },
+  });
+  const contacted: string[] = [];
+  remote.controls.onRequest = (endpoint) => void contacted.push(endpoint);
+  const { session, run } = setupYes(['--client', 'claude-code'], fake);
+  await assert.rejects(run, (error) => {
+    assert.ok(error instanceof SetupFailed);
+    assert.equal(
+      error.message,
+      '--yes needs every value: missing --audiomuse-url (the saved AUDIOMUSE_URL is not a valid base URL), and no existing entry supplies them. Nothing was written.',
+    );
+    return true;
+  });
+  assert.deepEqual(contacted, []);
+  assert.deepEqual(fake.written, []);
+  assert.equal(JSON.stringify(session.events).includes('hunter2'), false);
+});
+
 test('--yes cleans a saved Navidrome URL ending in /rest/ before verifying and writing it', async () => {
   const fake = fakeClients({
     entries: { 'claude-code': saved('0.1.0', { NAVIDROME_URL: `${remote.config.url}/rest/` }) },
